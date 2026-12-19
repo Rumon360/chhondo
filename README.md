@@ -24,6 +24,18 @@ Windows may warn that the app is from an unknown publisher, because the file isn
 
 Press those keys from any app to jump to that desktop. To remove a shortcut, select the desktop and press **Backspace**.
 
+## Close a program that's using a port
+
+Open the **Ports** tab to see which programs are listening on a port, such as a dev server you forgot to stop.
+
+![The Ports tab, listing programs with the port each one uses](docs/screenshots/ports.png)
+
+1. Select the program. Press **/** to search by port or name.
+2. Press **Delete**.
+3. Press **Enter** to confirm.
+
+The program closes right away, so unsaved work in it is lost. Windows' own programs can't be closed from here.
+
 ## Keep it running
 
 Closing the window doesn't quit Chhondo. It keeps running in the tray, so your shortcuts keep working. To have them after every restart, turn on **Start on login** in the General tab.
