@@ -33,13 +33,15 @@ impl Service {
 
     /// Fresh view of the world. Saved names win over the OS's own.
     pub fn snapshot(&self) -> Result<Snapshot, BackendError> {
-        let names = self.names.lock().unwrap();
+        // Ask the OS first: the names lock is held only for the cheap lookup, never across OS calls.
         let mut desktops = self.backend.list_desktops()?;
+        let names = self.names.lock().unwrap();
         for d in &mut desktops {
             if let Some(n) = names.get(&d.id) {
                 d.name = n.to_string();
             }
         }
+        drop(names);
         // A window list failure shouldn't hide the desktops themselves.
         let windows = self.backend.list_windows().unwrap_or_default();
         Ok(Snapshot { desktops, windows })
