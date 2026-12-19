@@ -6,6 +6,10 @@ Chhondo gives each Windows desktop its own keyboard shortcut. It also lets you c
 
 ![The Chhondo window, listing four desktops with their shortcuts](docs/screenshots/settings.png)
 
+## What the name means
+
+*Chhondo* (ছন্দ) is a Bengali word for rhythm or meter, the pattern that gives a poem its beat. The logo uses its first letter, ছ.
+
 ## Download
 
 1. Go to [Releases](https://github.com/Rumon360/chhondo/releases/latest).
@@ -45,6 +49,16 @@ Closing the window doesn't quit Chhondo. It keeps running in the tray, so your s
 - **Rearrange desktops:** drag a row, or press **Shift+↑** or **Shift+↓**.
 - **Search desktops:** press **Alt+Space** and type part of a name.
 - **Reopen the window:** double-click `chhondo.exe` again, or press **Ctrl+Alt+O**.
+
+## Built with
+
+- **[Rust](https://www.rust-lang.org)**, for a small, fast, single-file app.
+- **[GPUI](https://www.gpui.rs)**, the interface toolkit from the Zed editor. It draws the window on the GPU.
+- **[winvd](https://github.com/ciantic/VirtualDesktopAccessor)**, which talks to Windows virtual desktops. I added a function to it so desktops can be rearranged.
+- **[windows](https://github.com/microsoft/windows-rs)**, **global-hotkey** and **tray-icon**, for shortcuts that work everywhere and the tray icon.
+- **[listeners](https://crates.io/crates/listeners)**, to find the programs using each port.
+- **[Inter](https://rsms.me/inter/)** for text and **[Lucide](https://lucide.dev)** for icons.
+- **GitHub Actions**, which tests and builds each release.
 
 ## Build it yourself
 
