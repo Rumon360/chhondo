@@ -2,22 +2,44 @@
 
 # Chhondo
 
-Give each Windows desktop its own keyboard shortcut, and create, rename, rearrange or delete desktops from one small window.
+Chhondo gives each Windows desktop its own keyboard shortcut. It also lets you create, rename, rearrange and delete desktops from one small window.
 
-![Chhondo](docs/screenshots/settings.png)
+![The Chhondo window, listing four desktops with their shortcuts](docs/screenshots/settings.png)
 
-## Use it
+## Download
 
-1. Run `chhondo.exe`. It stays in the tray after you close the window.
-2. Select a desktop, press **Enter**, then press the keys you want (for example **Ctrl+Alt+W**).
-3. Press those keys anywhere to jump to that desktop.
+1. Go to [Releases](https://github.com/Rumon360/chhondo/releases/latest).
+2. Download `chhondo.exe`.
+3. Double-click it.
 
-Drag rows to rearrange. Press **Alt+Space** to search desktops by name. Turn on **Start on login** in General to have your shortcuts after every restart.
+Chhondo needs Windows 11. It is one file, so there is nothing to install.
 
-## Build
+Windows may warn that the app is from an unknown publisher, because the file isn't code-signed. Select **More info**, then **Run anyway**.
+
+## Set a shortcut for a desktop
+
+1. Select a desktop.
+2. Press **Enter**.
+3. Press the keys you want, such as **Ctrl+Alt+W**.
+
+Press those keys from any app to jump to that desktop. To remove a shortcut, select the desktop and press **Backspace**.
+
+## Keep it running
+
+Closing the window doesn't quit Chhondo. It keeps running in the tray, so your shortcuts keep working. To have them after every restart, turn on **Start on login** in the General tab.
+
+## Other things you can do
+
+- **Rearrange desktops:** drag a row, or press **Shift+↑** or **Shift+↓**.
+- **Search desktops:** press **Alt+Space** and type part of a name.
+- **Reopen the window:** double-click `chhondo.exe` again, or press **Ctrl+Alt+O**.
+
+## Build it yourself
+
+Install [Rust](https://rustup.rs) and the Visual Studio C++ build tools, then run:
 
 ```
 cargo build --release
 ```
 
-Needs Windows 11, Rust and the Visual Studio C++ build tools.
+The app is `target/release/chhondo-app.exe`.
