@@ -1,0 +1,7 @@
+[package]
+name = "chhondo-platform"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+chhondo-core.workspace = true

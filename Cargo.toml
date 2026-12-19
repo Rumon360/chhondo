@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/chhondo-core", "crates/chhondo-platform", "crates/chhondo-app"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+
+[workspace.dependencies]
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+directories = "5"
+nucleo-matcher = "0.3"
+chhondo-core = { path = "crates/chhondo-core" }
+chhondo-platform = { path = "crates/chhondo-platform" }

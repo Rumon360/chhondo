@@ -1,0 +1,10 @@
+[package]
+name = "chhondo-core"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+directories.workspace = true
+nucleo-matcher.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "chhondo-app"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+chhondo-core.workspace = true
+chhondo-platform.workspace = true
