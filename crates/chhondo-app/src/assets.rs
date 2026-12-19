@@ -23,6 +23,10 @@ impl AssetSource for Assets {
             "icons/monitor.svg" => include_str!("../../../assets/icons/monitor.svg"),
             "icons/keyboard.svg" => include_str!("../../../assets/icons/keyboard.svg"),
             "icons/sliders.svg" => include_str!("../../../assets/icons/sliders.svg"),
+            "icons/network.svg" => include_str!("../../../assets/icons/network.svg"),
+            "icons/refresh-cw.svg" => include_str!("../../../assets/icons/refresh-cw.svg"),
+            "icons/x.svg" => include_str!("../../../assets/icons/x.svg"),
+            "icons/search.svg" => include_str!("../../../assets/icons/search.svg"),
             _ => return Ok(None),
         };
         Ok(Some(Cow::Borrowed(svg.as_bytes())))
