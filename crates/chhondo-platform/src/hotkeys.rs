@@ -91,7 +91,8 @@ impl<A: Clone + Send + 'static> HotkeyManager<A> {
     /// An already-taken key returns `Err`; previously registered keys stay active.
     pub fn register(&mut self, s: &Shortcut, action: A) -> Result<(), HotkeyError> {
         let hk = to_hotkey(s)?;
-        self.mgr.register(hk).map_err(|e| HotkeyError::Os(format!("Shortcut is already in use ({e})")))?;
+        // The OS reason is technical; say which keys are taken instead.
+        self.mgr.register(hk).map_err(|_| HotkeyError::Os(format!("{s} is already used by another app")))?;
         self.actions.lock().unwrap().insert(hk.id(), action);
         self.keys.push(hk);
         Ok(())
