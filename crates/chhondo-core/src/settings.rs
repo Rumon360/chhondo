@@ -116,6 +116,11 @@ impl Settings {
         v
     }
 
+    /// Names of the bindings whose keys differ between `self` and `other`.
+    pub fn changed_bindings(&self, other: &Settings) -> Vec<String> {
+        self.bindings().into_iter().zip(other.bindings()).filter(|(a, b)| a.1 != b.1).map(|(a, _)| a.0).collect()
+    }
+
     /// Checks every shortcut parses and none are used twice. The message is fit to show the user.
     pub fn validate(&self) -> Result<(), String> {
         let b = self.bindings();
@@ -155,5 +160,28 @@ mod validate_tests {
     fn prefix_collision_with_jump_keys_is_caught() {
         let s = Settings { next_hotkey: "Ctrl+Alt+1".into(), ..Default::default() };
         assert!(s.validate().is_err());
+    }
+}
+
+#[cfg(test)]
+mod changed_tests {
+    use super::*;
+
+    #[test]
+    fn changed_bindings_lists_only_what_differs() {
+        let a = Settings::default();
+        let b = Settings { next_hotkey: "Ctrl+Alt+N".into(), autostart: true, ..Default::default() };
+        assert_eq!(a.changed_bindings(&b), vec!["Next desktop".to_string()]);
+        assert!(a.changed_bindings(&a).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod config_dir_tests {
+    #[test]
+    fn config_dir_honors_override_env() {
+        std::env::set_var("CHHONDO_CONFIG_DIR", "C:/tmp/chhondo-override");
+        assert_eq!(crate::paths::config_dir(), std::path::PathBuf::from("C:/tmp/chhondo-override"));
+        std::env::remove_var("CHHONDO_CONFIG_DIR");
     }
 }

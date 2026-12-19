@@ -41,6 +41,7 @@ impl PaletteView {
             }
         })
         .detach();
+        let message = cx.try_global::<crate::app::StartupIssues>().and_then(|i| i.0.first().cloned());
         let mut me = Self {
             service,
             input: LineInput::default(),
@@ -48,7 +49,7 @@ impl PaletteView {
             items,
             selected: 0,
             mode: Mode::Search,
-            message: None,
+            message,
             focus,
             scroll: ScrollHandle::new(),
         };

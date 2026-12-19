@@ -30,7 +30,7 @@ impl Host for AppHost {
     }
     fn resume_shortcuts(&self, cx: &mut App) {
         let s = crate::app::current_settings(cx);
-        let _ = crate::app::apply_shortcuts(cx, &s);
+        crate::app::apply_shortcuts(cx, &s);
     }
 }
 

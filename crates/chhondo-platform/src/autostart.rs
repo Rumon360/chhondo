@@ -6,6 +6,8 @@ fn build(name: &str) -> Result<auto_launch::AutoLaunch, String> {
     AutoLaunchBuilder::new()
         .set_app_name(name)
         .set_app_path(&exe.to_string_lossy())
+        .set_args(&["--show", "none"])
+        .set_windows_enable_mode(auto_launch::WindowsEnableMode::CurrentUser)
         .build()
         .map_err(|e| e.to_string())
 }
@@ -28,6 +30,16 @@ mod tests {
         let name = "ChhondoAutostartTest";
         set_enabled(name, true).unwrap();
         assert!(is_enabled(name));
+        #[cfg(windows)]
+        {
+            // Must be the per-user key and must not open the palette at every login.
+            let out = std::process::Command::new("reg")
+                .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", name])
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(text.contains("--show none"), "Run value was: {text}");
+        }
         set_enabled(name, false).unwrap();
         assert!(!is_enabled(name));
     }

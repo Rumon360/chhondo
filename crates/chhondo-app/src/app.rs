@@ -130,7 +130,8 @@ pub fn start(cx: &mut App) {
     let backend: Arc<dyn chhondo_core::DesktopBackend> = match chhondo_platform::default_backend() {
         Ok(b) => Arc::from(b),
         Err(e) => {
-            eprintln!("chhondo: {e}");
+            chhondo_core::paths::log_line(&dir, &format!("startup failed: {e}"));
+            chhondo_platform::notify::error_box("Chhondo can't start", &e.to_string());
             cx.quit();
             return;
         }
@@ -153,7 +154,7 @@ pub fn start(cx: &mut App) {
     let mut manager = match HotkeyManager::<AppEvent>::new() {
         Ok(h) => Some(h),
         Err(e) => {
-            eprintln!("chhondo: shortcuts unavailable: {e}");
+            chhondo_core::paths::log_line(&dir, &format!("shortcuts unavailable: {e}"));
             None
         }
     };
@@ -165,9 +166,19 @@ pub fn start(cx: &mut App) {
     }
     cx.set_global(Hotkeys { mgr: manager });
     cx.set_global(SettingsGlobal { current: settings.clone(), dir: dir.clone() });
-    if let Err(e) = apply_shortcuts(cx, &settings) {
-        eprintln!("chhondo: {e}");
+    let mut issues = vec![];
+    for (what, e) in apply_shortcuts(cx, &settings) {
+        issues.push(format!("{what}: {e}"));
     }
+    if let Err(e) = settings.validate() {
+        if !issues.contains(&e) {
+            issues.push(e);
+        }
+    }
+    for i in &issues {
+        chhondo_core::paths::log_line(&dir, &format!("shortcut problem: {i}"));
+    }
+    cx.set_global(StartupIssues(issues));
 
     // Tray / menu bar.
     match Tray::new(&[
@@ -189,7 +200,7 @@ pub fn start(cx: &mut App) {
             });
             std::mem::forget(tray);
         }
-        Err(e) => eprintln!("chhondo: tray unavailable: {e}"),
+        Err(e) => chhondo_core::paths::log_line(&dir, &format!("tray unavailable: {e}")),
     }
 
     cx.spawn(async move |cx| {
@@ -223,24 +234,29 @@ pub fn current_settings(cx: &App) -> Settings {
     cx.global::<SettingsGlobal>().current.clone()
 }
 
-/// Registers every shortcut in `s`, replacing what was registered. A shortcut that fails (taken by
-/// another app, say) is reported; the others stay active.
-pub fn apply_shortcuts(cx: &mut App, s: &Settings) -> Result<(), String> {
-    s.validate()?;
-    let m = cx.global_mut::<Hotkeys>().mgr.as_mut().ok_or("Global shortcuts aren't available")?;
+/// Registers every shortcut in `s`, replacing what was registered. Each binding is tried on its own:
+/// one that fails (taken by another app, mistyped) is returned as `(what, reason)` and the rest stay active.
+pub fn apply_shortcuts(cx: &mut App, s: &Settings) -> Vec<(String, String)> {
+    let Some(m) = cx.global_mut::<Hotkeys>().mgr.as_mut() else {
+        return vec![("Shortcuts".into(), "Global shortcuts aren't available".into())];
+    };
     m.unregister_all();
     let events = [AppEvent::TogglePalette, AppEvent::ToggleOverview, AppEvent::Next, AppEvent::Prev]
         .into_iter()
         .chain((0..9).map(AppEvent::Jump));
-    let mut first_err = None;
+    let mut errors = vec![];
     for ((what, keys), ev) in s.bindings().into_iter().zip(events) {
         let result = Shortcut::parse(&keys).map_err(|e| e.to_string()).and_then(|sc| m.register(&sc, ev).map_err(|e| e.to_string()));
         if let Err(e) = result {
-            first_err.get_or_insert(format!("{what}: {e}"));
+            errors.push((what, e));
         }
     }
-    first_err.map_or(Ok(()), Err)
+    errors
 }
+
+#[derive(Default)]
+pub struct StartupIssues(pub Vec<String>);
+impl Global for StartupIssues {}
 
 pub fn pause_shortcuts(cx: &mut App) {
     if let Some(m) = cx.global_mut::<Hotkeys>().mgr.as_mut() {
@@ -251,9 +267,16 @@ pub fn pause_shortcuts(cx: &mut App) {
 /// Applies, then saves, new settings. On failure nothing changes and the old shortcuts are restored.
 pub fn commit_settings(cx: &mut App, new: Settings) -> Result<(), String> {
     let old = current_settings(cx);
-    if let Err(e) = apply_shortcuts(cx, &new) {
-        let _ = apply_shortcuts(cx, &old);
-        return Err(e);
+    // A settings file that was already broken must not block unrelated changes.
+    if old.validate().is_ok() {
+        new.validate()?;
+    }
+    let changed = old.changed_bindings(&new);
+    let errors = apply_shortcuts(cx, &new);
+    if let Some((what, e)) = errors.iter().find(|(w, _)| changed.contains(w)) {
+        let message = format!("{what}: {e}");
+        apply_shortcuts(cx, &old);
+        return Err(message);
     }
     let dir = cx.global::<SettingsGlobal>().dir.clone();
     new.save(&dir).map_err(|_| "Couldn't save settings".to_string())?;

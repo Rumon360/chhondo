@@ -129,8 +129,8 @@ impl OverviewView {
             Mode::Move { window: w, target, .. } => match key {
                 "escape" => self.mode = Mode::Browse,
                 "left" | "right" => {
-                    let n = self.snap.desktops.len();
-                    *target = (*target + if key == "right" { 1 } else { n - 1 }) % n.max(1);
+                    let n = self.snap.desktops.len().max(1);
+                    *target = (*target + if key == "right" { 1 } else { n - 1 }) % n;
                 }
                 "enter" => {
                     let (w, t) = (*w, *target);

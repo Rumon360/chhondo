@@ -64,6 +64,9 @@ impl Service {
             Command::SwitchTo(id) => self.backend.switch(id).map_err(msg),
             Command::Next | Command::Prev => {
                 let ds = self.backend.list_desktops().map_err(msg)?;
+                if ds.is_empty() {
+                    return Err("No desktops found".into());
+                }
                 let cur = ds.iter().position(|d| d.is_current).unwrap_or(0);
                 let n = ds.len();
                 let to = if matches!(cmd, Command::Next) { (cur + 1) % n } else { (cur + n - 1) % n };
@@ -147,5 +150,32 @@ mod tests {
         s.rename(&id, "Temp").unwrap();
         s.execute(&Command::Remove(id.clone())).unwrap();
         assert!(s.names.lock().unwrap().get(&id).is_none());
+    }
+}
+
+#[cfg(test)]
+mod empty_tests {
+    use super::*;
+
+    /// A backend that reports no desktops (e.g. an OS call that came back empty).
+    struct Empty;
+    impl DesktopBackend for Empty {
+        fn capabilities(&self) -> Capabilities {
+            Capabilities { can_create: false, can_remove: false, can_move_window: false, can_rename_native: false }
+        }
+        fn list_desktops(&self) -> Result<Vec<Desktop>, BackendError> { Ok(vec![]) }
+        fn list_windows(&self) -> Result<Vec<WindowInfo>, BackendError> { Ok(vec![]) }
+        fn switch(&self, _: &DesktopId) -> Result<(), BackendError> { Err(BackendError::NotFound) }
+        fn create(&self) -> Result<DesktopId, BackendError> { Err(BackendError::Unsupported("x")) }
+        fn remove(&self, _: &DesktopId) -> Result<(), BackendError> { Err(BackendError::NotFound) }
+        fn move_window(&self, _: WindowId, _: &DesktopId) -> Result<(), BackendError> { Err(BackendError::NotFound) }
+        fn subscribe(&self, _: Box<dyn Fn(DesktopEvent) + Send + Sync>) {}
+    }
+
+    #[test]
+    fn next_and_prev_with_no_desktops_return_error_not_panic() {
+        let s = Service::new(Arc::new(Empty), std::env::temp_dir().join("chhondo-empty"));
+        assert!(s.execute(&Command::Next).is_err());
+        assert!(s.execute(&Command::Prev).is_err());
     }
 }

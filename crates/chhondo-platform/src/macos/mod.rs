@@ -24,6 +24,11 @@ use core_graphics::{
 use skylight::SkyLight;
 use std::sync::Mutex;
 
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+}
+
 pub struct MacBackend {
     sl: SkyLight,
     listeners: Mutex<Vec<Box<dyn Fn(DesktopEvent) + Send + Sync>>>,
@@ -35,7 +40,10 @@ const DIGIT_KEYCODES: [u16; 9] = [18, 19, 20, 21, 23, 22, 26, 28, 25];
 impl MacBackend {
     pub fn new() -> Result<Self, BackendError> {
         let sl = SkyLight::load().ok_or_else(|| BackendError::Os("This macOS version isn't supported yet".into()))?;
-        sl.layout().ok_or_else(|| BackendError::Os("Couldn't read your Spaces".into()))?;
+        let layout = sl.layout().ok_or_else(|| BackendError::Os("Couldn't read your Spaces".into()))?;
+        if layout.spaces.is_empty() {
+            return Err(BackendError::Os("No desktops found; this macOS version may not be supported".into()));
+        }
         Ok(Self { sl, listeners: Mutex::new(vec![]) })
     }
 
@@ -108,6 +116,9 @@ impl DesktopBackend for MacBackend {
     fn switch(&self, id: &DesktopId) -> Result<(), BackendError> {
         let l = self.sl.layout().ok_or_else(|| BackendError::Os("Couldn't read your Spaces".into()))?;
         let target = l.spaces.iter().position(|s| s.uuid == id.0).ok_or(BackendError::NotFound)?;
+        if !unsafe { AXIsProcessTrusted() } {
+            return Err(BackendError::Os("Allow Chhondo in System Settings > Privacy & Security > Accessibility".into()));
+        }
         let code = *DIGIT_KEYCODES.get(target).ok_or(BackendError::Unsupported("Switching beyond desktop 9"))?;
         Self::post_ctrl_key(code)?;
         let ls = self.listeners.lock().unwrap();
