@@ -24,13 +24,13 @@ Windows may warn that the app is from an unknown publisher, because the file isn
 
 Press those keys from any app to jump to that desktop. To remove a shortcut, select the desktop and press **Backspace**.
 
-## Close a program that's using a port
+## Close a program
 
-Open the **Ports** tab to see which programs are listening on a port, such as a dev server you forgot to stop.
+Open the **Processes** tab to see every program running on your PC, how much memory each uses, and the port it listens on, if any.
 
-![The Ports tab, listing programs with the port each one uses](docs/screenshots/ports.png)
+![The Processes tab, listing programs with their memory use](docs/screenshots/processes.png)
 
-1. Select the program. Press **/** to search by port or name.
+1. Select the program. Press **/** to search by name, PID or port.
 2. Press **Delete**.
 3. Press **Enter** to confirm.
 
