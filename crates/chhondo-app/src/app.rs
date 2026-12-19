@@ -3,7 +3,7 @@ use crate::{overview::OverviewView, palette::PaletteView};
 use chhondo_core::{paths::config_dir, Command, Service, Settings, Shortcut};
 use chhondo_platform::{hotkeys::HotkeyManager, tray::Tray};
 use gpui::{
-    point, prelude::*, px, size, AnyWindowHandle, App, Bounds, Global, WindowBackgroundAppearance, WindowBounds,
+    prelude::*, px, size, AnyWindowHandle, App, Bounds, Global, WindowBackgroundAppearance, WindowBounds,
     WindowKind, WindowOptions,
 };
 use std::sync::Arc;
@@ -120,7 +120,7 @@ fn handle(ev: AppEvent, cx: &mut App) {
             }
         }
         AppEvent::Settings => crate::settings_view::open(cx),
-        AppEvent::DesktopsChanged => cx.refresh_windows(),
+        AppEvent::DesktopsChanged => cx.update_global::<crate::overview::Generation, _>(|g, _| g.0 += 1),
         AppEvent::Quit => cx.quit(),
     }
 }
@@ -138,6 +138,7 @@ pub fn start(cx: &mut App) {
     let service = Arc::new(Service::new(backend, dir.clone()));
     cx.set_global(ServiceGlobal(service.clone()));
     cx.set_global(OpenWindows::default());
+    cx.set_global(crate::overview::Generation::default());
 
     let (tx, rx) = async_channel::unbounded::<AppEvent>();
 
@@ -210,7 +211,11 @@ pub fn start(cx: &mut App) {
     })
     .detach();
 
-    // Show the palette on first launch so there is visible feedback.
-    toggle_palette(cx);
-    let _ = point(px(0.), px(0.));
+    // `--show overview|none` is for demos and screenshots; by default the palette appears so launch has feedback.
+    let show = std::env::args().skip_while(|a| a != "--show").nth(1).unwrap_or_else(|| "palette".into());
+    match show.as_str() {
+        "overview" => open_overview(cx),
+        "none" => {}
+        _ => toggle_palette(cx),
+    }
 }
