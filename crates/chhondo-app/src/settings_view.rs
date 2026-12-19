@@ -154,8 +154,15 @@ pub fn window_options(cx: &App) -> gpui::WindowOptions {
     }
 }
 
-pub fn create(window: &mut Window, cx: &mut Context<SettingsView>) -> SettingsView {
-    SettingsView::new(Rc::new(AppHost), window, cx)
+/// `page` is "shortcuts" or "general" to open on that tab; anything else opens Desktops.
+pub fn create(page: Option<&str>, window: &mut Window, cx: &mut Context<SettingsView>) -> SettingsView {
+    let mut view = SettingsView::new(Rc::new(AppHost), window, cx);
+    match page {
+        Some("shortcuts") => view.set_tab(Tab::Shortcuts),
+        Some("general") => view.set_tab(Tab::General),
+        _ => {}
+    }
+    view
 }
 
 impl SettingsView {

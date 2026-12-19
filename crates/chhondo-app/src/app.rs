@@ -84,6 +84,11 @@ pub fn toggle_palette(cx: &mut App) {
 
 /// Opens Settings, or brings the existing window to the front.
 pub fn open_settings(cx: &mut App) {
+    open_settings_on(None, cx)
+}
+
+/// Opens Settings on a given page ("shortcuts" or "general"), or brings the existing window forward.
+pub fn open_settings_on(page: Option<&'static str>, cx: &mut App) {
     if let Some(h) = cx.global::<OpenWindows>().settings {
         if h.update(cx, |_, window, _| window.activate_window()).is_ok() {
             cx.activate(true);
@@ -91,7 +96,7 @@ pub fn open_settings(cx: &mut App) {
         }
     }
     let opts = crate::settings_view::window_options(cx);
-    let task = cx.open_window(opts, |window, cx| cx.new(|cx| crate::settings_view::create(window, cx)));
+    let task = cx.open_window(opts, move |window, cx| cx.new(|cx| crate::settings_view::create(page, window, cx)));
     cx.spawn(async move |cx| {
         if let Ok(w) = task.await {
             cx.update(|cx| {
@@ -133,7 +138,13 @@ pub fn start(cx: &mut App) {
         eprintln!("chhondo: font: {e}");
     }
     let dir = config_dir();
-    let backend: Arc<dyn chhondo_core::DesktopBackend> = match chhondo_platform::default_backend() {
+    // CHHONDO_DEMO=1 runs on four pretend desktops, for screenshots and trying the UI without touching real ones.
+    let demo = std::env::var_os("CHHONDO_DEMO").is_some();
+    let backend: Arc<dyn chhondo_core::DesktopBackend> = match if demo {
+        Ok(Box::new(chhondo_core::FakeBackend::new(4)) as Box<dyn chhondo_core::DesktopBackend>)
+    } else {
+        chhondo_platform::default_backend()
+    } {
         Ok(b) => Arc::from(b),
         Err(e) => {
             chhondo_core::paths::log_line(&dir, &format!("startup failed: {e}"));
@@ -143,6 +154,11 @@ pub fn start(cx: &mut App) {
         }
     };
     let service = Arc::new(Service::new(backend, dir.clone()));
+    if demo {
+        for (i, name) in ["Work", "Study", "Gaming", "Music"].iter().enumerate() {
+            let _ = service.rename(&chhondo_core::DesktopId(format!("fake-{i}")), name);
+        }
+    }
     cx.set_global(ServiceGlobal(service.clone()));
     cx.set_global(OpenWindows::default());
     cx.set_global(Generation::default());
@@ -225,6 +241,8 @@ pub fn start(cx: &mut App) {
     let show = std::env::args().skip_while(|a| a != "--show").nth(1).unwrap_or_else(|| "settings".into());
     match show.as_str() {
         "settings" => open_settings(cx),
+        "shortcuts" => open_settings_on(Some("shortcuts"), cx),
+        "general" => open_settings_on(Some("general"), cx),
         "none" => {}
         _ => toggle_palette(cx),
     }
