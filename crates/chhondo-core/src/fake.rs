@@ -36,6 +36,22 @@ impl DesktopBackend for FakeBackend {
         Capabilities { can_create: true, can_remove: true, can_move_window: true, can_rename_native: false }
     }
 
+    fn can_reorder(&self) -> bool {
+        true
+    }
+
+    fn move_desktop(&self, id: &DesktopId, index: usize) -> Result<(), BackendError> {
+        let mut s = self.0.lock().unwrap();
+        let from = s.desktops.iter().position(|(d, _)| d == id).ok_or(BackendError::NotFound)?;
+        let to = index.min(s.desktops.len() - 1);
+        let current_id = s.desktops[s.current].0.clone();
+        let item = s.desktops.remove(from);
+        s.desktops.insert(to, item);
+        s.current = s.desktops.iter().position(|(d, _)| *d == current_id).unwrap_or(0);
+        Self::notify(&s);
+        Ok(())
+    }
+
     fn list_desktops(&self) -> Result<Vec<Desktop>, BackendError> {
         let s = self.0.lock().unwrap();
         Ok(s.desktops

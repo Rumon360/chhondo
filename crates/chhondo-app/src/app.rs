@@ -1,5 +1,5 @@
 //! Application wiring: global state, window management and the OS event loop.
-use crate::{overview::OverviewView, palette::PaletteView};
+use crate::palette::PaletteView;
 use chhondo_core::{paths::config_dir, BindingAction, Command, Service, Settings, Shortcut};
 use chhondo_platform::{hotkeys::HotkeyManager, tray::Tray};
 use gpui::{
@@ -11,7 +11,6 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub enum AppEvent {
     TogglePalette,
-    ToggleOverview,
     SwitchTo(chhondo_core::DesktopId),
     Next,
     Prev,
@@ -20,13 +19,18 @@ pub enum AppEvent {
     Quit,
 }
 
+/// Bumped whenever the OS reports a desktop change; open views reload.
+#[derive(Default)]
+pub struct Generation(pub u64);
+impl Global for Generation {}
+
 struct ServiceGlobal(Arc<Service>);
 impl Global for ServiceGlobal {}
 
 #[derive(Default)]
 struct OpenWindows {
     palette: Option<AnyWindowHandle>,
-    overview: Option<AnyWindowHandle>,
+    settings: Option<AnyWindowHandle>,
 }
 impl Global for OpenWindows {}
 
@@ -78,28 +82,25 @@ pub fn toggle_palette(cx: &mut App) {
     .detach();
 }
 
-pub fn open_overview(cx: &mut App) {
-    let prev = cx.global_mut::<OpenWindows>().overview.take();
-    close(prev, cx);
-    let svc = service(cx);
-    let opts = popup_options(cx, 1040., 560., 20.);
-    let task = cx.open_window(opts, |window, cx| cx.new(|cx| OverviewView::new(svc, window, cx)));
+/// Opens Settings, or brings the existing window to the front.
+pub fn open_settings(cx: &mut App) {
+    if let Some(h) = cx.global::<OpenWindows>().settings {
+        if h.update(cx, |_, window, _| window.activate_window()).is_ok() {
+            cx.activate(true);
+            return;
+        }
+    }
+    let opts = crate::settings_view::window_options(cx);
+    let task = cx.open_window(opts, |window, cx| cx.new(|cx| crate::settings_view::create(window, cx)));
     cx.spawn(async move |cx| {
         if let Ok(w) = task.await {
             cx.update(|cx| {
-                cx.global_mut::<OpenWindows>().overview = Some(w.into());
+                cx.global_mut::<OpenWindows>().settings = Some(w.into());
                 cx.activate(true);
             });
         }
     })
     .detach();
-}
-
-fn toggle_overview(cx: &mut App) {
-    let prev = cx.global_mut::<OpenWindows>().overview.take();
-    if !close(prev, cx) {
-        open_overview(cx);
-    }
 }
 
 fn handle(ev: AppEvent, cx: &mut App) {
@@ -111,13 +112,12 @@ fn handle(ev: AppEvent, cx: &mut App) {
     };
     match ev {
         AppEvent::TogglePalette => toggle_palette(cx),
-        AppEvent::ToggleOverview => toggle_overview(cx),
         AppEvent::Next => run(Command::Next),
         AppEvent::Prev => run(Command::Prev),
         AppEvent::SwitchTo(id) => run(Command::SwitchTo(id)),
-        AppEvent::Settings => crate::settings_view::open(cx),
+        AppEvent::Settings => open_settings(cx),
         AppEvent::DesktopsChanged => {
-            cx.update_global::<crate::overview::Generation, _>(|g, _| g.0 += 1);
+            cx.update_global::<Generation, _>(|g, _| g.0 += 1);
             // Default jump keys follow desktop positions, so they are re-assigned when desktops change.
             if !cx.global::<Hotkeys>().paused {
                 let s = current_settings(cx);
@@ -142,7 +142,7 @@ pub fn start(cx: &mut App) {
     let service = Arc::new(Service::new(backend, dir.clone()));
     cx.set_global(ServiceGlobal(service.clone()));
     cx.set_global(OpenWindows::default());
-    cx.set_global(crate::overview::Generation::default());
+    cx.set_global(Generation::default());
 
     let (tx, rx) = async_channel::unbounded::<AppEvent>();
 
@@ -184,10 +184,15 @@ pub fn start(cx: &mut App) {
     }
     cx.set_global(StartupIssues(issues));
 
+    // Launching the app a second time brings up Settings in this running copy.
+    let t = tx.clone();
+    chhondo_platform::single_instance::on_second_launch(move || {
+        let _ = t.send_blocking(AppEvent::Settings);
+    });
+
     // Tray / menu bar.
     match Tray::new(&[
         ("palette", "Open palette"),
-        ("overview", "Show overview"),
         ("settings", "Settings…"),
         ("quit", "Quit Chhondo"),
     ]) {
@@ -196,7 +201,6 @@ pub fn start(cx: &mut App) {
             tray.spawn_listener(move |id| {
                 let ev = match id.as_str() {
                     "palette" => AppEvent::TogglePalette,
-                    "overview" => AppEvent::ToggleOverview,
                     "settings" => AppEvent::Settings,
                     _ => AppEvent::Quit,
                 };
@@ -214,11 +218,10 @@ pub fn start(cx: &mut App) {
     })
     .detach();
 
-    // `--show overview|none` is for demos and screenshots; by default the palette appears so launch has feedback.
-    let show = std::env::args().skip_while(|a| a != "--show").nth(1).unwrap_or_else(|| "palette".into());
+    // Launching the app opens Settings. Start on login passes `--show none` so it starts quietly in the tray.
+    let show = std::env::args().skip_while(|a| a != "--show").nth(1).unwrap_or_else(|| "settings".into());
     match show.as_str() {
-        "overview" => open_overview(cx),
-        "settings" => crate::settings_view::open(cx),
+        "settings" => open_settings(cx),
         "none" => {}
         _ => toggle_palette(cx),
     }
@@ -256,7 +259,7 @@ pub fn apply_shortcuts(cx: &mut App, s: &Settings) -> Vec<(String, String)> {
     for b in bindings {
         let ev = match b.action {
             BindingAction::Palette => AppEvent::TogglePalette,
-            BindingAction::Overview => AppEvent::ToggleOverview,
+            BindingAction::Overview => AppEvent::Settings,
             BindingAction::Next => AppEvent::Next,
             BindingAction::Prev => AppEvent::Prev,
             BindingAction::Desktop(id) => AppEvent::SwitchTo(id),

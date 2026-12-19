@@ -37,3 +37,36 @@ pub fn acquire() -> bool {
         true
     }
 }
+
+/// Ask the running copy to show its Settings window.
+#[cfg(windows)]
+pub fn signal_existing() {
+    use ::windows::{core::w, Win32::System::Threading::{CreateEventW, SetEvent}};
+    unsafe {
+        if let Ok(h) = CreateEventW(None, false, false, w!("Local\\Chhondo.Show")) {
+            let _ = SetEvent(h);
+        }
+    }
+}
+
+/// Runs `f` each time another launch calls `signal_existing`.
+#[cfg(windows)]
+pub fn on_second_launch(f: impl Fn() + Send + 'static) {
+    use ::windows::{
+        core::w,
+        Win32::Foundation::WAIT_OBJECT_0,
+        Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE},
+    };
+    std::thread::spawn(move || unsafe {
+        let Ok(h) = CreateEventW(None, false, false, w!("Local\\Chhondo.Show")) else { return };
+        while WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 {
+            f();
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub fn signal_existing() {}
+
+#[cfg(not(windows))]
+pub fn on_second_launch(_f: impl Fn() + Send + 'static) {}

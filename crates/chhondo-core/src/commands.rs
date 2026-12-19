@@ -9,7 +9,6 @@ pub enum Command {
     Remove(DesktopId),
     Rename(DesktopId),
     MoveWindowTo(WindowId, DesktopId),
-    OpenOverview,
     OpenSettings,
 }
 
@@ -61,7 +60,6 @@ pub fn build_items(desktops: &[Desktop], windows: &[WindowInfo], caps: &Capabili
     };
     items.push(act("Next desktop", "Switch right", Command::Next));
     items.push(act("Previous desktop", "Switch left", Command::Prev));
-    items.push(act("Show overview", "All desktops and apps", Command::OpenOverview));
     items.push(act("Settings", "Desktop keys, shortcuts, start on login", Command::OpenSettings));
     if caps.can_create {
         items.push(act("New desktop", "Create and switch", Command::Create));

@@ -31,7 +31,7 @@ pub struct PaletteView {
 impl PaletteView {
     pub fn new(service: Arc<Service>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let snap = service.snapshot().unwrap_or_default();
-        let items = build_items(&snap.desktops, &snap.windows, &service.capabilities());
+        let items = build_items(&snap.desktops, &[], &service.capabilities());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // Like Raycast: clicking away dismisses.
@@ -92,13 +92,9 @@ impl PaletteView {
                 self.mode = Mode::Confirm(cmd, self.items[ix].title.clone());
                 self.message = None;
             }
-            Command::OpenOverview => {
-                window.remove_window();
-                crate::app::open_overview(cx);
-            }
             Command::OpenSettings => {
                 window.remove_window();
-                crate::settings_view::open(cx);
+                crate::app::open_settings(cx);
             }
             other => match self.service.execute(&other) {
                 Ok(()) => window.remove_window(),
@@ -184,7 +180,7 @@ impl PaletteView {
 
     fn input_row(&self) -> AnyElement {
         let placeholder = match &self.mode {
-            Mode::Search => "Search desktops, windows and actions".to_string(),
+            Mode::Search => "Search desktops and actions".to_string(),
             Mode::Rename(_, t) => format!("Name for {t}"),
             Mode::Confirm(_, t) => t.clone(),
         };
@@ -294,7 +290,6 @@ fn glyph_for(item: &PaletteItem) -> String {
     match (&item.group, &item.command) {
         (_, Command::Next) => "›".into(),
         (_, Command::Prev) => "‹".into(),
-        (_, Command::OpenOverview) => "▦".into(),
         (_, Command::OpenSettings) => "⚙".into(),
         (_, Command::Create) => "+".into(),
         (_, Command::Rename(_)) => "R".into(),

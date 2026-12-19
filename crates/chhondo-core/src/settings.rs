@@ -93,7 +93,7 @@ impl Settings {
         let fixed = |what: &str, keys: &str, action| Binding { what: what.into(), keys: keys.into(), action, is_default: false };
         let mut v = vec![
             fixed("Open palette", &self.palette_hotkey, BindingAction::Palette),
-            fixed("Show overview", &self.overview_hotkey, BindingAction::Overview),
+            fixed("Open Chhondo", &self.overview_hotkey, BindingAction::Overview),
             fixed("Next desktop", &self.next_hotkey, BindingAction::Next),
             fixed("Previous desktop", &self.prev_hotkey, BindingAction::Prev),
         ];

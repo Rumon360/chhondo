@@ -93,6 +93,15 @@ impl DesktopBackend for WindowsBackend {
         winvd::move_window_to_desktop(g, &hwnd).map_err(os)
     }
 
+    fn can_reorder(&self) -> bool {
+        true
+    }
+
+    fn move_desktop(&self, id: &DesktopId, index: usize) -> Result<(), BackendError> {
+        let g = self.require(id)?;
+        winvd::move_desktop(g, index as u32).map_err(os)
+    }
+
     fn rename(&self, id: &DesktopId, name: &str) -> Result<(), BackendError> {
         winvd::get_desktop(self.require(id)?).set_name(name).map_err(os)
     }

@@ -77,7 +77,7 @@ impl Tab {
     }
     fn help(self) -> &'static str {
         match self {
-            Tab::Desktops => "Give each desktop its own key. Select a desktop, press Enter, then press the keys you want. From then on that combination jumps straight to it, from anywhere.",
+            Tab::Desktops => "Create, rename, delete and rearrange your desktops here. To give one its own key: select it, press Enter, then press the keys you want. From then on that combination jumps straight to it, from anywhere.",
             Tab::Shortcuts => "Keys that work everywhere, even while Chhondo sits in the tray. Select one, press Enter, then press the new keys.",
             Tab::General => "Everything saves the moment you change it.",
         }
@@ -101,10 +101,22 @@ pub struct SettingsView {
     scroll: ScrollHandle,
 }
 
-pub fn open(cx: &mut App) {
-    let opts = crate::app::popup_options(cx, 640., 600., 30.);
-    cx.open_window(opts, |window, cx| cx.new(|cx| SettingsView::new(Rc::new(AppHost), window, cx))).detach_and_log_err(cx);
-    cx.activate(true);
+/// A normal, movable window with a title bar: this is the app's main screen, not a popup.
+pub fn window_options(cx: &App) -> gpui::WindowOptions {
+    let bounds = gpui::Bounds::centered(None, gpui::size(px(660.), px(640.)), cx);
+    gpui::WindowOptions {
+        window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
+        titlebar: Some(gpui::TitlebarOptions { title: Some("Chhondo Settings".into()), ..Default::default() }),
+        kind: gpui::WindowKind::Normal,
+        is_resizable: false,
+        focus: true,
+        show: true,
+        ..Default::default()
+    }
+}
+
+pub fn create(window: &mut Window, cx: &mut Context<SettingsView>) -> SettingsView {
+    SettingsView::new(Rc::new(AppHost), window, cx)
 }
 
 impl SettingsView {
@@ -114,8 +126,8 @@ impl SettingsView {
         let service = host.service(cx);
         let settings = host.current(cx);
         let snap = service.snapshot().unwrap_or_default();
-        if cx.try_global::<crate::overview::Generation>().is_some() {
-            cx.observe_global::<crate::overview::Generation>(|this, cx| {
+        if cx.try_global::<crate::app::Generation>().is_some() {
+            cx.observe_global::<crate::app::Generation>(|this, cx| {
                 this.reload();
                 cx.notify();
             })
@@ -254,6 +266,8 @@ impl SettingsView {
                 let n = self.rows().len().max(1);
                 match key {
                     "escape" => window.remove_window(),
+                    "down" if k.modifiers.shift => self.act_move(1),
+                    "up" if k.modifiers.shift => self.act_move(-1),
                     "down" => self.selected = (self.selected + 1) % n,
                     "up" => self.selected = (self.selected + n - 1) % n,
                     "tab" | "right" => self.set_tab(self.tab.next(if k.modifiers.shift { -1 } else { 1 })),
@@ -329,6 +343,27 @@ impl SettingsView {
         }
     }
 
+    /// Rearrange: move the selected desktop up or down the list.
+    fn act_move(&mut self, delta: isize) {
+        let Row::Desktop(i) = self.selected_row() else { return };
+        let Some(id) = self.desktop(i).map(|d| d.id.clone()) else { return };
+        let to = i as isize + delta;
+        if to < 0 || to as usize >= self.snap.desktops.len() {
+            return;
+        }
+        if !self.service.backend().can_reorder() {
+            self.message = Some("This system can't rearrange desktops from here".into());
+            return;
+        }
+        match self.service.backend().move_desktop(&id, to as usize) {
+            Ok(()) => {
+                self.reload();
+                self.selected = to as usize;
+            }
+            Err(e) => self.message = Some(e.to_string()),
+        }
+    }
+
     fn act_delete(&mut self) {
         if let Row::Desktop(_) = self.selected_row() {
             if !self.service.capabilities().can_remove {
@@ -385,7 +420,6 @@ impl SettingsView {
         match row {
             Row::Desktop(di) => {
                 let Some(d) = self.desktop(*di) else { return base.into_any_element() };
-                let windows = self.snap.windows.iter().filter(|w| w.desktop == d.id).count();
                 let renaming = match (&self.mode, sel) {
                     (Mode::Rename(input), true) => Some(input),
                     _ => None,
@@ -445,11 +479,7 @@ impl SettingsView {
                                 .flex_none()
                                 .text_size(px(Theme::FONT_LABEL))
                                 .text_color(c(Theme::TEXT_SUBTLE))
-                                .child(match windows {
-                                    0 => "no windows".to_string(),
-                                    1 => "1 window".to_string(),
-                                    n => format!("{n} windows"),
-                                }),
+                                .child(if d.is_current { "you are here" } else { "" }),
                         ),
                 )
                 .child(key)
@@ -480,7 +510,7 @@ impl SettingsView {
             other => {
                 let (name, keys) = match other {
                     Row::Palette => ("Open palette", &self.settings.palette_hotkey),
-                    Row::Overview => ("Show overview", &self.settings.overview_hotkey),
+                    Row::Overview => ("Open Chhondo", &self.settings.overview_hotkey),
                     Row::Next => ("Next desktop", &self.settings.next_hotkey),
                     _ => ("Previous desktop", &self.settings.prev_hotkey),
                 };
@@ -534,15 +564,17 @@ impl SettingsView {
             Mode::Recording => bar.child(hint("esc", "Cancel")),
             Mode::Rename(_) => bar.child(hint("↵", "Save name")).child(hint("esc", "Cancel")),
             Mode::ConfirmDelete => bar
-                .child(div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child("Delete this desktop? Its windows move to a neighbour."))
+                .child(div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child("Delete this desktop? Anything open on it moves to a neighbour."))
                 .child(hint("↵", "Delete"))
                 .child(hint("esc", "Cancel")),
             Mode::Browse => match self.selected_row() {
                 Row::Desktop(_) => bar
                     .child(Self::button("b-set", "↵", "Set key", cx, |t, cx| t.act_primary(cx)))
                     .child(Self::button("b-clear", "⌫", "Clear key", cx, |t, cx| t.act_clear(cx)))
+                    .child(Self::button("b-up", "⇧↑", "Move up", cx, |t, _| t.act_move(-1)))
+                    .child(Self::button("b-down", "⇧↓", "Move down", cx, |t, _| t.act_move(1)))
                     .child(Self::button("b-rename", "R", "Rename", cx, |t, _| t.act_rename()))
-                    .child(Self::button("b-new", "N", "New desktop", cx, |t, _| t.act_new()))
+                    .child(Self::button("b-new", "N", "New", cx, |t, _| t.act_new()))
                     .child(Self::button("b-del", "Del", "Delete", cx, |t, _| t.act_delete()))
                     .child(div().flex_1())
                     .child(hint("esc", "Close")),
@@ -659,7 +691,6 @@ impl gpui::Render for SettingsView {
             .bg(c(Theme::BG))
             .border_1()
             .border_color(c(Theme::BORDER))
-            .rounded(px(Theme::RADIUS_WINDOW))
             .overflow_hidden()
             .font_family(Theme::FONT)
             .child(
@@ -816,6 +847,21 @@ mod tests {
         cx.simulate_input("Mail");
         cx.simulate_keystrokes("enter");
         assert_eq!(host.service.snapshot().unwrap().desktops[0].name, "Mail");
+    }
+
+    #[gpui::test]
+    fn shift_arrows_rearrange_desktops_and_keys_follow_them(cx: &mut TestAppContext) {
+        let host = FakeHost::new("move", 3);
+        let h = host.clone();
+        let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("enter ctrl-alt-m"); // key for the first desktop
+        cx.simulate_keystrokes("shift-down shift-down");
+        let ds = host.fake.list_desktops().unwrap();
+        assert_eq!(ds[2].id, id(0), "first desktop is now last");
+        v.read_with(cx, |v, _| assert_eq!(v.selected, 2, "selection follows it"));
+        assert_eq!(host.last().desktop_keys.get(&id(0).0).map(String::as_str), Some("Ctrl+Alt+M"));
+        cx.simulate_keystrokes("shift-down"); // already last: nothing happens
+        assert_eq!(host.fake.list_desktops().unwrap()[2].id, id(0));
     }
 
     #[gpui::test]
