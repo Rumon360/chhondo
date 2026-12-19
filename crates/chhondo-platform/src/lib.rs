@@ -25,4 +25,5 @@ pub fn default_backend() -> Result<Box<dyn DesktopBackend>, chhondo_core::Backen
 pub mod autostart;
 pub mod hotkeys;
 pub mod notify;
+pub mod single_instance;
 pub mod tray;
