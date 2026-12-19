@@ -18,5 +18,5 @@ pub use names::Names;
 pub use ports::{Listener, PortRow, PortState};
 pub use search::rank;
 pub use service::{Service, Snapshot};
-pub use settings::{Binding, BindingAction, Settings};
+pub use settings::{Binding, BindingAction, Settings, ThemeMode};
 pub use shortcut::{find_conflicts, from_key_event, Mods, Shortcut, ShortcutError};

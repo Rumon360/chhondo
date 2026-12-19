@@ -11,6 +11,38 @@ use std::{
 
 const FILE: &str = "settings.toml";
 
+/// Which colors the app uses. `System` follows the OS and is the default; unknown values read as `System`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    Light,
+    Dark,
+    #[default]
+    #[serde(other)]
+    System,
+}
+
+impl ThemeMode {
+    pub const ALL: [ThemeMode; 3] = [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemeMode::System => "System",
+            ThemeMode::Light => "Light",
+            ThemeMode::Dark => "Dark",
+        }
+    }
+
+    /// The next mode in System → Light → Dark order.
+    pub fn next(self) -> ThemeMode {
+        match self {
+            ThemeMode::System => ThemeMode::Light,
+            ThemeMode::Light => ThemeMode::Dark,
+            ThemeMode::Dark => ThemeMode::System,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -21,6 +53,7 @@ pub struct Settings {
     pub next_hotkey: String,
     pub prev_hotkey: String,
     pub autostart: bool,
+    pub theme: ThemeMode,
     /// Custom shortcut per desktop, keyed by the desktop's ID (so it survives reordering).
     pub desktop_keys: BTreeMap<String, String>,
     /// Keys this version doesn't know about; written back unchanged.
@@ -37,6 +70,7 @@ impl Default for Settings {
             next_hotkey: "Ctrl+Alt+Right".into(),
             prev_hotkey: "Ctrl+Alt+Left".into(),
             autostart: false,
+            theme: ThemeMode::System,
             desktop_keys: BTreeMap::new(),
             extra: toml::Table::new(),
         }
@@ -164,6 +198,23 @@ mod tests {
         s.desktop_keys.insert("d1".into(), "Ctrl+Alt+M".into());
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
+    }
+
+    #[test]
+    fn theme_defaults_to_system_and_round_trips() {
+        assert_eq!(Settings::default().theme, ThemeMode::System);
+        let d = tmp("theme");
+        Settings { theme: ThemeMode::Light, ..Default::default() }.save(&d).unwrap();
+        assert_eq!(Settings::load(&d).theme, ThemeMode::Light);
+    }
+
+    #[test]
+    fn unknown_theme_value_reads_as_system_without_discarding_the_file() {
+        let d = tmp("theme-unknown");
+        std::fs::write(d.join("settings.toml"), "autostart = true\ntheme = \"sepia\"\n").unwrap();
+        let s = Settings::load(&d);
+        assert_eq!(s.theme, ThemeMode::System);
+        assert!(s.autostart);
     }
 
     #[test]

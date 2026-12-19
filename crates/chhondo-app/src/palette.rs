@@ -184,10 +184,10 @@ impl PaletteView {
             Mode::Confirm(_, t) => t.clone(),
         };
         let confirm = matches!(self.mode, Mode::Confirm(..));
-        let text = div().flex().items_center().text_size(px(Theme::FONT_INPUT)).text_color(c(Theme::TEXT));
+        let text = div().flex().items_center().text_size(px(Theme::FONT_INPUT)).text_color(c(Theme::text()));
         let text = if self.input.text().is_empty() {
             text.child(caret()).child(
-                div().text_color(c(if confirm { Theme::DANGER } else { Theme::TEXT_SUBTLE })).child(placeholder),
+                div().text_color(c(if confirm { Theme::danger() } else { Theme::text_subtle() })).child(placeholder),
             )
         } else {
             text.child(self.input.before_cursor().to_string()).child(caret()).child(self.input.after_cursor().to_string())
@@ -198,7 +198,7 @@ impl PaletteView {
             .flex()
             .items_center()
             .border_b_1()
-            .border_color(c(Theme::BORDER))
+            .border_color(c(Theme::border()))
             .child(text)
             .into_any_element()
     }
@@ -231,7 +231,7 @@ impl PaletteView {
                 .items_center()
                 .justify_center()
                 .text_size(px(Theme::FONT_BODY))
-                .text_color(c(Theme::TEXT_SUBTLE))
+                .text_color(c(Theme::text_subtle()))
                 .child("No results")
                 .into_any_element();
         }
@@ -256,9 +256,9 @@ impl PaletteView {
             .items_center()
             .gap(px(14.))
             .border_t_1()
-            .border_color(c(Theme::BORDER));
+            .border_color(c(Theme::border()));
         if let Some(m) = &self.message {
-            return bar.text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child(m.clone()).into_any_element();
+            return bar.text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::danger())).child(m.clone()).into_any_element();
         }
         match &self.mode {
             Mode::Search => bar.child(hint("↵", "Open")).child(hint("↑↓", "Navigate")).child(hint("esc", "Close")),
@@ -270,7 +270,7 @@ impl PaletteView {
 }
 
 fn caret() -> AnyElement {
-    div().w(px(1.5)).h(px(18.)).mr(px(1.)).rounded(px(1.)).bg(c(Theme::ACCENT)).into_any_element()
+    div().w(px(1.5)).h(px(18.)).mr(px(1.)).rounded(px(1.)).bg(c(Theme::accent())).into_any_element()
 }
 
 fn group_label(t: &str) -> AnyElement {
@@ -280,7 +280,7 @@ fn group_label(t: &str) -> AnyElement {
         .pt(px(6.))
         .text_size(px(Theme::FONT_LABEL))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(c(Theme::TEXT_SUBTLE))
+        .text_color(c(Theme::text_subtle()))
         .child(t.to_string())
         .into_any_element()
 }
@@ -307,7 +307,7 @@ fn row(item: &PaletteItem, selected: bool) -> AnyElement {
         .items_center()
         .gap(px(12.))
         .rounded(px(Theme::RADIUS_ROW))
-        .bg(c(if selected { Theme::SURFACE_SELECTED } else { Theme::BG }))
+        .bg(c(if selected { Theme::surface_selected() } else { Theme::bg() }))
         .child(
             div()
                 .size(px(26.))
@@ -316,8 +316,8 @@ fn row(item: &PaletteItem, selected: bool) -> AnyElement {
                 .items_center()
                 .justify_center()
                 .rounded(px(Theme::RADIUS_ICON))
-                .bg(c(Theme::CHIP))
-                .child(crate::ui::icon(icon_for(item), 15., if selected { Theme::ACCENT } else { Theme::TEXT_MUTED })),
+                .bg(c(Theme::chip()))
+                .child(crate::ui::icon(icon_for(item), 15., if selected { Theme::accent() } else { Theme::text_muted() })),
         )
         .child(
             div()
@@ -326,14 +326,14 @@ fn row(item: &PaletteItem, selected: bool) -> AnyElement {
                 .flex()
                 .items_baseline()
                 .gap(px(10.))
-                .child(div().truncate().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::TEXT)).child(item.title.clone()))
+                .child(div().truncate().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::text())).child(item.title.clone()))
                 .child(
                     div()
                         .flex_none()
                         .truncate()
                         .max_w(px(220.))
                         .text_size(px(Theme::FONT_CAPTION))
-                        .text_color(c(Theme::TEXT_SUBTLE))
+                        .text_color(c(Theme::text_subtle()))
                         .child(item.subtitle.clone()),
                 ),
         )
@@ -356,9 +356,9 @@ impl gpui::Render for PaletteView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(c(Theme::BG))
+            .bg(c(Theme::bg()))
             .border_1()
-            .border_color(c(Theme::BORDER))
+            .border_color(c(Theme::border()))
             .rounded(px(Theme::RADIUS_WINDOW))
             .overflow_hidden()
             .font_family(Theme::FONT)

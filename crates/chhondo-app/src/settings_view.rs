@@ -5,7 +5,7 @@ use crate::{
     ui::{hint, icon, kbd},
 };
 use chhondo_core::ports::{build as build_ports, counts};
-use chhondo_core::{display_name, from_key_event, Command, Desktop, Listener, PortRow, PortState, Service, Settings, Snapshot};
+use chhondo_core::{display_name, from_key_event, Command, Desktop, Listener, PortRow, PortState, Service, Settings, Snapshot, ThemeMode};
 use gpui::{
     div, prelude::*, px, Animation, AnimationExt, AnyElement, App, Context, FocusHandle, Focusable, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent,
     ScrollHandle, Window,
@@ -80,6 +80,7 @@ enum Row {
     Next,
     Prev,
     Autostart,
+    Theme,
     Port(usize),
 }
 
@@ -114,7 +115,7 @@ impl Tab {
         match self {
             Tab::Desktops => "Select a desktop and press Enter to give it a shortcut. Drag a row to rearrange.",
             Tab::Shortcuts => "These work anywhere, even when this window is closed.",
-            Tab::General => "Changes save automatically.",
+            Tab::General => "Changes save automatically. Press Enter on Theme to switch between System, Light and Dark.",
             Tab::Ports => "",
         }
     }
@@ -142,15 +143,15 @@ impl gpui::Render for DragGhost {
             .items_center()
             .gap(px(6.))
             .rounded(px(Theme::RADIUS_ROW))
-            .bg(c(Theme::SURFACE_SELECTED))
+            .bg(c(Theme::surface_selected()))
             .border_1()
-            .border_color(c(Theme::ACCENT))
+            .border_color(c(Theme::accent()))
             .shadow_lg()
             .cursor_grabbing()
             .font_family(Theme::FONT)
             .text_size(px(Theme::FONT_BODY))
-            .text_color(c(Theme::TEXT))
-            .child(icon("grip-vertical", 15., Theme::TEXT_MUTED))
+            .text_color(c(Theme::text()))
+            .child(icon("grip-vertical", 15., Theme::text_muted()))
             .child(self.0.clone())
             .with_animation(
                 "drag-ghost-enter",
@@ -291,7 +292,7 @@ impl SettingsView {
                 v
             }
             Tab::Shortcuts => vec![Row::Palette, Row::Overview, Row::Next, Row::Prev],
-            Tab::General => vec![Row::Autostart],
+            Tab::General => vec![Row::Autostart, Row::Theme],
             Tab::Ports => (0..self.visible_ports().len()).map(Row::Port).collect(),
         }
     }
@@ -467,7 +468,12 @@ impl SettingsView {
 
     fn act_primary(&mut self, cx: &mut Context<Self>) {
         match self.selected_row() {
-            Row::Autostart if self.tab != Tab::General => {}
+            Row::Autostart | Row::Theme if self.tab != Tab::General => {}
+            Row::Theme => {
+                let mut next = self.settings.clone();
+                next.theme = next.theme.next();
+                self.apply(cx, next);
+            }
             Row::Port(_) => {}
             Row::Autostart => {
                 let mut next = self.settings.clone();
@@ -606,10 +612,10 @@ impl SettingsView {
             .justify_between()
             .gap(px(12.))
             .rounded(px(Theme::RADIUS_ROW))
-            .bg(c(if sel { Theme::SURFACE_SELECTED } else { Theme::BG }));
-        let label = |t: String| div().flex_1().min_w_0().truncate().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::TEXT)).child(t);
+            .bg(c(if sel { Theme::surface_selected() } else { Theme::bg() }));
+        let label = |t: String| div().flex_1().min_w_0().truncate().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::text())).child(t);
         let pressing = || {
-            div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::ACCENT)).child("Press a shortcut").into_any_element()
+            div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::accent())).child("Press a shortcut").into_any_element()
         };
         match row {
             Row::Desktop(di) => {
@@ -618,12 +624,12 @@ impl SettingsView {
                 let base = base
                     .cursor_grab()
                     .border_t_2()
-                    .border_color(c(Theme::BG))
+                    .border_color(c(Theme::bg()))
                     .on_drag(DraggedDesktop { index: di_copy, name: display_name(d) }, |dragged, _, _, cx| {
                         let name = dragged.name.clone();
                         cx.new(|_| DragGhost(name))
                     })
-                    .drag_over::<DraggedDesktop>(|style, _, _, _| style.bg(c(Theme::SURFACE_HOVER)).border_color(c(Theme::ACCENT)))
+                    .drag_over::<DraggedDesktop>(|style, _, _, _| style.bg(c(Theme::surface_hover())).border_color(c(Theme::accent())))
                     .on_drop(cx.listener(move |this, dragged: &DraggedDesktop, _, cx| {
                         if matches!(this.mode, Mode::Browse) {
                             this.move_desktop(dragged.index, di_copy);
@@ -639,7 +645,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .child(input.before_cursor().to_string())
-                        .child(div().w(px(1.5)).h(px(16.)).bg(c(Theme::ACCENT)))
+                        .child(div().w(px(1.5)).h(px(16.)).bg(c(Theme::accent())))
                         .child(input.after_cursor().to_string())
                         .into_any_element(),
                     None => div().truncate().child(display_name(d)).into_any_element(),
@@ -647,21 +653,21 @@ impl SettingsView {
                 let key: AnyElement = if recording {
                     pressing()
                 } else if let Some(k) = self.settings.custom_key(&d.id) {
-                    Self::key_chips(k, Theme::ACCENT)
+                    Self::key_chips(k, Theme::accent())
                 } else if let Some(k) = self.settings.default_key(d.index) {
                     if self.settings.all_bindings(&self.snap.desktops).iter().any(|b| b.is_default && b.keys == k) {
                         div()
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child("Default"))
-                            .child(Self::key_chips(&k, Theme::TEXT_MUTED))
+                            .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::text_subtle())).child("Default"))
+                            .child(Self::key_chips(&k, Theme::text_muted()))
                             .into_any_element()
                     } else {
-                        div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::TEXT_SUBTLE)).child("No shortcut").into_any_element()
+                        div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::text_subtle())).child("No shortcut").into_any_element()
                     }
                 } else {
-                    div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::TEXT_SUBTLE)).child("No shortcut").into_any_element()
+                    div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::text_subtle())).child("No shortcut").into_any_element()
                 };
                 base.child(
                     div()
@@ -670,7 +676,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(px(10.))
-                        .child(div().ml(px(-4.)).mr(px(-4.)).child(icon("grip-vertical", 14., Theme::TEXT_SUBTLE)))
+                        .child(div().ml(px(-4.)).mr(px(-4.)).child(icon("grip-vertical", 14., Theme::text_subtle())))
                         .child(
                             div()
                                 .size(px(24.))
@@ -679,17 +685,17 @@ impl SettingsView {
                                 .items_center()
                                 .justify_center()
                                 .rounded(px(Theme::RADIUS_ICON))
-                                .bg(c(Theme::CHIP))
+                                .bg(c(Theme::chip()))
                                 .text_size(px(Theme::FONT_CAPTION))
-                                .text_color(c(if d.is_current { Theme::ACCENT } else { Theme::TEXT_MUTED }))
+                                .text_color(c(if d.is_current { Theme::accent() } else { Theme::text_muted() }))
                                 .child((di + 1).to_string()),
                         )
-                        .child(div().min_w_0().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::TEXT)).child(name))
+                        .child(div().min_w_0().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::text())).child(name))
                         .child(
                             div()
                                 .flex_none()
                                 .text_size(px(Theme::FONT_LABEL))
-                                .text_color(c(Theme::TEXT_SUBTLE))
+                                .text_color(c(Theme::text_subtle()))
                                 .child(if d.is_current { "Current" } else { "" }),
                         ),
                 )
@@ -720,8 +726,8 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child("Unused"))
-                            .child(Self::key_chips(&keys, Theme::TEXT_MUTED)),
+                            .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::text_subtle())).child("Unused"))
+                            .child(Self::key_chips(&keys, Theme::text_muted())),
                     )
                     .into_any_element()
             }
@@ -745,10 +751,10 @@ impl SettingsView {
                         .items_center()
                         .gap(px(12.))
                         .child(div().size(px(8.)).flex_none().rounded_full().bg(c(color)))
-                        .child(div().w(px(52.)).flex_none().text_size(px(Theme::FONT_BODY)).font_weight(FontWeight::MEDIUM).text_color(c(Theme::TEXT)).child(p.port.to_string()))
-                        .child(div().w(px(110.)).flex_none().truncate().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::TEXT_MUTED)).child(p.label.clone()))
-                        .child(div().flex_1().min_w_0().truncate().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::TEXT)).child(name))
-                        .child(div().flex_none().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child(pid)),
+                        .child(div().w(px(52.)).flex_none().text_size(px(Theme::FONT_BODY)).font_weight(FontWeight::MEDIUM).text_color(c(Theme::text())).child(p.port.to_string()))
+                        .child(div().w(px(110.)).flex_none().truncate().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::text_muted())).child(p.label.clone()))
+                        .child(div().flex_1().min_w_0().truncate().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::text())).child(name))
+                        .child(div().flex_none().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::text_subtle())).child(pid)),
                 )
                 .child(
                     div()
@@ -764,7 +770,7 @@ impl SettingsView {
                                 .items_center()
                                 .justify_center()
                                 .rounded_full()
-                                .bg(c(Theme::CHIP))
+                                .bg(c(Theme::chip()))
                                 .text_size(px(Theme::FONT_LABEL))
                                 .text_color(c(color))
                                 .child(p.state.label()),
@@ -778,10 +784,53 @@ impl SettingsView {
                 .child(
                     div()
                         .text_size(px(Theme::FONT_CAPTION))
-                        .text_color(c(if self.settings.autostart { Theme::ACCENT } else { Theme::TEXT_SUBTLE }))
+                        .text_color(c(if self.settings.autostart { Theme::accent() } else { Theme::text_subtle() }))
                         .child(if self.settings.autostart { "On" } else { "Off" }),
                 )
                 .into_any_element(),
+            Row::Theme => {
+                let segment = |n: usize, mode: ThemeMode| {
+                    let on = self.settings.theme == mode;
+                    div()
+                        .id(("theme-mode", n))
+                        .cursor_pointer()
+                        .h(px(24.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(Theme::RADIUS_ICON))
+                        .text_size(px(Theme::FONT_CAPTION))
+                        .font_weight(if on { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                        .text_color(c(if on { Theme::text() } else { Theme::text_subtle() }))
+                        .bg(c(if on { Theme::bg() } else { Theme::chip() }))
+                        .when(on, |d| d.border_1().border_color(c(Theme::accent())))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                if matches!(this.mode, Mode::Browse) {
+                                    let mut next = this.settings.clone();
+                                    next.theme = mode;
+                                    this.apply(cx, next);
+                                    cx.notify();
+                                }
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .child(mode.label())
+                };
+                base.child(label("Theme".to_string()))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .p(px(2.))
+                            .rounded(px(Theme::RADIUS_ROW))
+                            .bg(c(Theme::chip()))
+                            .children(ThemeMode::ALL.iter().enumerate().map(|(n, m)| segment(n, *m))),
+                    )
+                    .into_any_element()
+            }
             other => {
                 let (name, keys) = match other {
                     Row::Palette => ("Search desktops", &self.settings.palette_hotkey),
@@ -790,7 +839,7 @@ impl SettingsView {
                     _ => ("Previous desktop", &self.settings.prev_hotkey),
                 };
                 base.child(label(name.to_string()))
-                    .child(if recording { pressing() } else { Self::key_chips(keys, Theme::TEXT_MUTED) })
+                    .child(if recording { pressing() } else { Self::key_chips(keys, Theme::text_muted()) })
                     .into_any_element()
             }
         }
@@ -812,9 +861,9 @@ impl SettingsView {
             .items_center()
             .gap(px(6.))
             .rounded(px(Theme::RADIUS_ROW))
-            .hover(|s| s.bg(c(Theme::SURFACE_SELECTED)))
+            .hover(|s| s.bg(c(Theme::surface_selected())))
             .text_size(px(Theme::FONT_CAPTION))
-            .text_color(c(Theme::TEXT_MUTED))
+            .text_color(c(Theme::text_muted()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -825,7 +874,7 @@ impl SettingsView {
                     }
                 }),
             )
-            .child(icon(key, 14., Theme::TEXT_MUTED))
+            .child(icon(key, 14., Theme::text_muted()))
             .child(label.to_string())
             .into_any_element()
     }
@@ -846,7 +895,7 @@ impl SettingsView {
             .items_center()
             .justify_center()
             .rounded(px(Theme::RADIUS_ROW))
-            .hover(|s| s.bg(c(Theme::CHIP)))
+            .hover(|s| s.bg(c(Theme::chip())))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -859,15 +908,15 @@ impl SettingsView {
                     cx.stop_propagation();
                 }),
             )
-            .child(icon(name, 15., Theme::TEXT_MUTED))
+            .child(icon(name, 15., Theme::text_muted()))
             .into_any_element()
     }
 
     fn state_color(s: PortState) -> u32 {
         match s {
-            PortState::Free => Theme::FREE,
-            PortState::InUse => Theme::BUSY,
-            PortState::System => Theme::SYSTEM,
+            PortState::Free => Theme::free(),
+            PortState::InUse => Theme::busy(),
+            PortState::System => Theme::system(),
         }
     }
 
@@ -885,9 +934,9 @@ impl SettingsView {
                 .gap(px(6.))
                 .rounded(px(Theme::RADIUS_ROW))
                 .text_size(px(Theme::FONT_CAPTION))
-                .text_color(c(if on { Theme::TEXT } else { Theme::TEXT_MUTED }))
-                .bg(c(if on { Theme::SURFACE_SELECTED } else { Theme::BG }))
-                .hover(|s| s.bg(c(Theme::SURFACE_SELECTED)))
+                .text_color(c(if on { Theme::text() } else { Theme::text_muted() }))
+                .bg(c(if on { Theme::surface_selected() } else { Theme::bg() }))
+                .hover(|s| s.bg(c(Theme::surface_selected())))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -920,13 +969,13 @@ impl SettingsView {
             Some(input) => div()
                 .flex()
                 .items_center()
-                .text_color(c(Theme::TEXT))
+                .text_color(c(Theme::text()))
                 .child(input.before_cursor().to_string())
-                .child(div().w(px(1.5)).h(px(16.)).bg(c(Theme::ACCENT)))
+                .child(div().w(px(1.5)).h(px(16.)).bg(c(Theme::accent())))
                 .child(input.after_cursor().to_string())
                 .into_any_element(),
-            None if self.filter.is_empty() => div().text_color(c(Theme::TEXT_SUBTLE)).child("Search by port or program").into_any_element(),
-            None => div().text_color(c(Theme::TEXT)).child(self.filter.clone()).into_any_element(),
+            None if self.filter.is_empty() => div().text_color(c(Theme::text_subtle())).child("Search by port or program").into_any_element(),
+            None => div().text_color(c(Theme::text())).child(self.filter.clone()).into_any_element(),
         };
                 div()
             .id("port-search")
@@ -938,7 +987,7 @@ impl SettingsView {
             .gap(px(8.))
             .rounded(px(Theme::RADIUS_ROW))
             .border_1()
-            .border_color(c(if typing.is_some() { Theme::ACCENT } else { Theme::BORDER }))
+            .border_color(c(if typing.is_some() { Theme::accent() } else { Theme::border() }))
             .text_size(px(Theme::FONT_BODY))
             .cursor_text()
             .on_mouse_down(
@@ -950,21 +999,21 @@ impl SettingsView {
                     }
                 }),
             )
-            .child(icon("search", 15., Theme::TEXT_MUTED))
+            .child(icon("search", 15., Theme::text_muted()))
             .child(div().flex_1().min_w_0().child(content))
             .into_any_element()
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> AnyElement {
-        let bar = div().h(px(Theme::BAR_H)).flex_none().pl(px(Theme::INSET)).pr(px(Theme::EDGE)).flex().items_center().gap(px(16.)).border_t_1().border_color(c(Theme::BORDER));
+        let bar = div().h(px(Theme::BAR_H)).flex_none().pl(px(Theme::INSET)).pr(px(Theme::EDGE)).flex().items_center().gap(px(16.)).border_t_1().border_color(c(Theme::border()));
         if let Some(m) = &self.message {
-            return bar.text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child(m.clone()).into_any_element();
+            return bar.text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::danger())).child(m.clone()).into_any_element();
         }
         match &self.mode {
             Mode::Recording => bar.child(hint("esc", "Cancel")),
             Mode::Search(_) => bar.child(div().flex_1()).child(hint("↵", "Done")).child(hint("esc", "Clear")),
             Mode::ConfirmClose => bar
-                .child(div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child(match self.selected_row() {
+                .child(div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::danger())).child(match self.selected_row() {
                     Row::Port(i) => match self.visible_ports().get(i) {
                         Some(p) => format!("Close {}? It stops right away and unsaved work is lost.", p.process.as_ref().map(|(n, _)| n.as_str()).unwrap_or("this program")),
                         None => "Close this program?".to_string(),
@@ -976,7 +1025,7 @@ impl SettingsView {
                 .child(hint("esc", "Cancel")),
             Mode::Rename(_) => bar.child(hint("↵", "Save name")).child(hint("esc", "Cancel")),
             Mode::ConfirmDelete => bar
-                .child(div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child(match self.selected_row() {
+                .child(div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::danger())).child(match self.selected_row() {
                     Row::Desktop(i) => match self.desktop(i) {
                         Some(d) => format!("Delete “{}”? Its apps move to a neighbouring desktop.", display_name(d)),
                         None => "Delete this desktop?".to_string(),
@@ -1024,7 +1073,7 @@ fn section(t: &str) -> AnyElement {
         .pb(px(6.))
         .text_size(px(Theme::FONT_LABEL))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(c(Theme::TEXT_SUBTLE))
+        .text_color(c(Theme::text_subtle()))
         .child(t.to_string())
         .into_any_element()
 }
@@ -1047,7 +1096,7 @@ impl gpui::Render for SettingsView {
                     .px(px(Theme::SURFACE_PAD))
                     .pb(px(12.))
                     .text_size(px(Theme::FONT_CAPTION))
-                    .text_color(c(Theme::TEXT_MUTED))
+                    .text_color(c(Theme::text_muted()))
                     .child(self.tab.help())
                     .into_any_element(),
             );
@@ -1068,7 +1117,7 @@ impl gpui::Render for SettingsView {
                     .px(px(Theme::SURFACE_PAD))
                     .pt(px(16.))
                     .text_size(px(Theme::FONT_CAPTION))
-                    .text_color(c(Theme::TEXT_SUBTLE))
+                    .text_color(c(Theme::text_subtle()))
                     .child("Chhondo keeps running in the tray after you close this window. Quit it from the tray icon.")
                     .into_any_element(),
             );
@@ -1080,7 +1129,7 @@ impl gpui::Render for SettingsView {
                     .px(px(Theme::SURFACE_PAD))
                     .pt(px(24.))
                     .text_size(px(Theme::FONT_CAPTION))
-                    .text_color(c(Theme::TEXT_SUBTLE))
+                    .text_color(c(Theme::text_subtle()))
                     .child("No ports match.")
                     .into_any_element(),
             );
@@ -1099,9 +1148,9 @@ impl gpui::Render for SettingsView {
                 .rounded(px(Theme::RADIUS_ROW))
                 .text_size(px(Theme::FONT_BODY))
                 .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                .text_color(c(if active { Theme::TEXT } else { Theme::TEXT_MUTED }))
-                .bg(c(if active { Theme::SURFACE_SELECTED } else { Theme::BG }))
-                .hover(|s| s.bg(c(Theme::SURFACE_SELECTED)))
+                .text_color(c(if active { Theme::text() } else { Theme::text_muted() }))
+                .bg(c(if active { Theme::surface_selected() } else { Theme::bg() }))
+                .hover(|s| s.bg(c(Theme::surface_selected())))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -1120,7 +1169,7 @@ impl gpui::Render for SettingsView {
                         Tab::Ports => "network",
                     },
                     15.,
-                    if active { Theme::TEXT } else { Theme::TEXT_MUTED },
+                    if active { Theme::text() } else { Theme::text_muted() },
                 ))
                 .child(t.title())
         }));
@@ -1131,7 +1180,7 @@ impl gpui::Render for SettingsView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(c(Theme::BG))
+            .bg(c(Theme::bg()))
             .overflow_hidden()
             .font_family(Theme::FONT)
             .child(
@@ -1143,7 +1192,7 @@ impl gpui::Render for SettingsView {
                     .items_center()
                     .justify_between()
                     .border_b_1()
-                    .border_color(c(Theme::BORDER))
+                    .border_color(c(Theme::border()))
                     .child(tabs)
 
             )
@@ -1481,6 +1530,19 @@ mod tests {
         let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
         cx.simulate_keystrokes("3 enter");
         assert!(host.last().autostart);
+    }
+
+    #[gpui::test]
+    fn theme_cycles_system_light_dark_with_enter_on_its_row(cx: &mut TestAppContext) {
+        let host = FakeHost::new("theme", 2);
+        let h = host.clone();
+        let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("3 down enter");
+        assert_eq!(host.last().theme, ThemeMode::Light);
+        cx.simulate_keystrokes("enter");
+        assert_eq!(host.last().theme, ThemeMode::Dark);
+        cx.simulate_keystrokes("enter");
+        assert_eq!(host.last().theme, ThemeMode::System);
     }
 
     #[gpui::test]

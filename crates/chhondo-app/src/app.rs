@@ -1,9 +1,9 @@
 use crate::palette::PaletteView;
-use chhondo_core::{paths::config_dir, BindingAction, Command, Service, Settings, Shortcut};
+use chhondo_core::{paths::config_dir, BindingAction, Command, Service, Settings, Shortcut, ThemeMode};
 use chhondo_platform::{hotkeys::HotkeyManager, tray::Tray};
 use gpui::{
     prelude::*, px, size, AnyWindowHandle, App, Bounds, Global, WindowBackgroundAppearance, WindowBounds,
-    WindowKind, WindowOptions,
+    WindowAppearance, WindowKind, WindowOptions,
 };
 use std::sync::Arc;
 
@@ -37,6 +37,29 @@ pub fn service(cx: &App) -> Arc<Service> {
     cx.global::<ServiceGlobal>().0.clone()
 }
 
+/// Picks the palette for `mode` (System asks the OS) and redraws every open window.
+pub fn apply_theme(cx: &mut App, mode: ThemeMode) {
+    let light = match mode {
+        ThemeMode::Light => true,
+        ThemeMode::Dark => false,
+        ThemeMode::System => matches!(cx.window_appearance(), WindowAppearance::Light | WindowAppearance::VibrantLight),
+    };
+    crate::theme::set_light(light);
+    cx.refresh_windows();
+}
+
+/// Re-applies the theme when the OS appearance changes, which matters only while the mode is System.
+pub fn follow_system_theme(window: &mut gpui::Window) {
+    window
+        .observe_window_appearance(|_, cx| {
+            let mode = current_settings(cx).theme;
+            if mode == ThemeMode::System {
+                apply_theme(cx, mode);
+            }
+        })
+        .detach();
+}
+
 pub fn popup_options(cx: &App, w: f32, h: f32, y_offset: f32) -> WindowOptions {
     let mut bounds = Bounds::centered(None, size(px(w), px(h)), cx);
     bounds.origin.y -= px(y_offset);
@@ -68,7 +91,10 @@ pub fn toggle_palette(cx: &mut App) {
     }
     let svc = service(cx);
     let opts = popup_options(cx, 680., 460., 70.);
-    let task = cx.open_window(opts, |window, cx| cx.new(|cx| PaletteView::new(svc, window, cx)));
+    let task = cx.open_window(opts, |window, cx| {
+        follow_system_theme(window);
+        cx.new(|cx| PaletteView::new(svc, window, cx))
+    });
     cx.spawn(async move |cx| {
         if let Ok(w) = task.await {
             cx.update(|cx| {
@@ -92,7 +118,10 @@ pub fn open_settings_on(page: Option<&'static str>, cx: &mut App) {
         }
     }
     let opts = crate::settings_view::window_options(cx);
-    let task = cx.open_window(opts, move |window, cx| cx.new(|cx| crate::settings_view::create(page, window, cx)));
+    let task = cx.open_window(opts, move |window, cx| {
+        follow_system_theme(window);
+        cx.new(|cx| crate::settings_view::create(page, window, cx))
+    });
     cx.spawn(async move |cx| {
         if let Ok(w) = task.await {
             cx.update(|cx| {
@@ -183,6 +212,7 @@ pub fn start(cx: &mut App) {
     }
     cx.set_global(Hotkeys { mgr: manager, paused: false });
     cx.set_global(SettingsGlobal { current: settings.clone(), dir: dir.clone() });
+    apply_theme(cx, settings.theme);
     let mut issues = vec![];
     for (what, e) in apply_shortcuts(cx, &settings) {
         issues.push(format!("{what}: {e}"));
@@ -326,6 +356,9 @@ pub fn commit_settings(cx: &mut App, new: Settings) -> Result<(), String> {
             return Err("Couldn't change start on login".into());
         }
     }
-    cx.global_mut::<SettingsGlobal>().current = new;
+    cx.global_mut::<SettingsGlobal>().current = new.clone();
+    if new.theme != old.theme {
+        apply_theme(cx, new.theme);
+    }
     Ok(())
 }

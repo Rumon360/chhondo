@@ -10,12 +10,12 @@ pub fn kbd(label: &str) -> AnyElement {
         .items_center()
         .justify_center()
         .rounded(px(5.))
-        .bg(c(Theme::CHIP))
+        .bg(c(Theme::chip()))
         .border_1()
-        .border_color(c(Theme::BORDER))
+        .border_color(c(Theme::border()))
         .text_size(px(Theme::FONT_LABEL))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(c(Theme::TEXT_MUTED))
+        .text_color(c(Theme::text_muted()))
         .child(label.to_string())
         .into_any_element()
 }
@@ -26,7 +26,7 @@ pub fn hint(key: &str, label: &str) -> AnyElement {
         .items_center()
         .gap(px(6.))
         .child(kbd(key))
-        .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child(label.to_string()))
+        .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::text_subtle())).child(label.to_string()))
         .into_any_element()
 }
 
