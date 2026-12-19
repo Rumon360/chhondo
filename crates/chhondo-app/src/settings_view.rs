@@ -486,8 +486,8 @@ impl SettingsView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .children(if sel && matches!(self.mode, Mode::Browse) {
+                        .gap(px(12.))
+                        .child(div().w(px(Theme::ROW_ACTIONS_W)).flex().items_center().justify_end().gap(px(4.)).children(if sel && matches!(self.mode, Mode::Browse) {
                             vec![
                                 Self::icon_button("act-rename", i, "pencil", cx, |t| t.act_rename()),
                                 Self::icon_button("act-up", i, "arrow-up", cx, |t| t.act_move(-1)),
@@ -496,7 +496,7 @@ impl SettingsView {
                             ]
                         } else {
                             vec![]
-                        })
+                        }))
                         .child(key),
                 )
                 .into_any_element()

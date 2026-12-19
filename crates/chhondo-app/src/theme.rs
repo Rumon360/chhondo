@@ -30,6 +30,8 @@ impl Theme {
     pub const RADIUS_ROW: f32 = 8.0;
     pub const PAD_LIST: f32 = 6.0;
     pub const RADIUS_ICON: f32 = 6.0;
+    /// Fixed slot for the row action icons (4 × 28 px + 3 × 4 px gaps), so key chips line up on every row.
+    pub const ROW_ACTIONS_W: f32 = 124.0;
 
     // Motion (ms). Frequent, keyboard-driven UI: short and ease-out only.
     pub const ENTER_MS: u64 = 140;
