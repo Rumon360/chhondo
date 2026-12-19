@@ -452,9 +452,9 @@ impl SettingsView {
                     }
                 }),
             )
-            .h(px(46.))
+            .h(px(Theme::ROW_H))
             .flex_none()
-            .px(px(12.))
+            .px(px(Theme::SURFACE_PAD))
             .flex()
             .items_center()
             .justify_between()
@@ -613,7 +613,7 @@ impl SettingsView {
             .id(id)
             .cursor_pointer()
             .h(px(28.))
-            .px(px(8.))
+            .px(px(Theme::SURFACE_PAD))
             .flex()
             .items_center()
             .gap(px(6.))
@@ -670,7 +670,7 @@ impl SettingsView {
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> AnyElement {
-        let bar = div().h(px(44.)).flex_none().px(px(8.)).flex().items_center().gap(px(4.)).border_t_1().border_color(c(Theme::BORDER));
+        let bar = div().h(px(Theme::BAR_H)).flex_none().pl(px(Theme::INSET)).pr(px(Theme::EDGE)).flex().items_center().gap(px(16.)).border_t_1().border_color(c(Theme::BORDER));
         if let Some(m) = &self.message {
             return bar.text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child(m.clone()).into_any_element();
         }
@@ -693,7 +693,6 @@ impl SettingsView {
                     .child(Self::button("b-new", "plus", "New desktop", cx, |t, _| t.act_new()))
                     .child(div().flex_1())
                     .child(hint("↵", "Set shortcut"))
-                    .child(div().w(px(8.)))
                     .child(hint("esc", "Close")),
                 Row::Orphan(_) => bar
                     .child(Self::button("b-clear", "delete", "Remove", cx, |t, cx| t.act_clear(cx)))
@@ -702,12 +701,10 @@ impl SettingsView {
                 Row::Autostart => bar
                     .child(div().flex_1())
                     .child(hint("↵", "Toggle"))
-                    .child(div().w(px(8.)))
                     .child(hint("esc", "Close")),
                 _ => bar
                     .child(div().flex_1())
                     .child(hint("↵", "Change"))
-                    .child(div().w(px(8.)))
                     .child(hint("esc", "Close")),
             },
         }
@@ -717,10 +714,10 @@ impl SettingsView {
 
 fn section(t: &str) -> AnyElement {
     div()
-        .h(px(30.))
         .flex_none()
-        .px(px(12.))
-        .pt(px(10.))
+        .px(px(Theme::SURFACE_PAD))
+        .pt(px(16.))
+        .pb(px(6.))
         .text_size(px(Theme::FONT_LABEL))
         .font_weight(FontWeight::MEDIUM)
         .text_color(c(Theme::TEXT_SUBTLE))
@@ -742,9 +739,8 @@ impl gpui::Render for SettingsView {
         children.push(
             div()
                 .flex_none()
-                .px(px(12.))
-                .pt(px(6.))
-                .pb(px(10.))
+                .px(px(Theme::SURFACE_PAD))
+                .pb(px(12.))
                 .text_size(px(Theme::FONT_CAPTION))
                 .text_color(c(Theme::TEXT_MUTED))
                 .child(self.tab.help())
@@ -763,8 +759,8 @@ impl gpui::Render for SettingsView {
             children.push(
                 div()
                     .flex_none()
-                    .px(px(12.))
-                    .pt(px(14.))
+                    .px(px(Theme::SURFACE_PAD))
+                    .pt(px(16.))
                     .text_size(px(Theme::FONT_CAPTION))
                     .text_color(c(Theme::TEXT_SUBTLE))
                     .child("Chhondo keeps running in the tray after you close this window. Quit it from the tray icon.")
@@ -778,8 +774,8 @@ impl gpui::Render for SettingsView {
             div()
                 .id(("tab", n))
                 .cursor_pointer()
-                .h(px(30.))
-                .px(px(12.))
+                .h(px(32.))
+                .px(px(Theme::SURFACE_PAD))
                 .flex()
                 .items_center()
                 .rounded(px(Theme::RADIUS_ROW))
@@ -817,15 +813,13 @@ impl gpui::Render for SettingsView {
             .flex()
             .flex_col()
             .bg(c(Theme::BG))
-            .border_1()
-            .border_color(c(Theme::BORDER))
             .overflow_hidden()
             .font_family(Theme::FONT)
             .child(
                 div()
-                    .h(px(48.))
+                    .h(px(Theme::BAR_H))
                     .flex_none()
-                    .px(px(12.))
+                    .px(px(Theme::INSET))
                     .flex()
                     .items_center()
                     .justify_between()
@@ -839,7 +833,10 @@ impl gpui::Render for SettingsView {
                     .id("settings-list")
                     .flex_1()
                     .min_h_0()
-                    .p(px(Theme::PAD_LIST))
+                    .px(px(Theme::INSET))
+                    .pt(px(16.))
+                    .pb(px(Theme::INSET))
+                    .gap(px(2.))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .flex()

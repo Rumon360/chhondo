@@ -30,6 +30,14 @@ impl Theme {
     pub const RADIUS_ROW: f32 = 8.0;
     pub const PAD_LIST: f32 = 6.0;
     pub const RADIUS_ICON: f32 = 6.0;
+
+    // Settings layout. One content edge: text and icons sit EDGE from the window side.
+    // Surfaces (tabs, rows, buttons) start INSET in and pad SURFACE_PAD, so INSET + SURFACE_PAD = EDGE.
+    pub const EDGE: f32 = 20.0;
+    pub const INSET: f32 = 8.0;
+    pub const SURFACE_PAD: f32 = 12.0;
+    pub const BAR_H: f32 = 52.0;
+    pub const ROW_H: f32 = 44.0;
     /// Fixed slot for the row action icons (4 × 28 px + 3 × 4 px gaps), so key chips line up on every row.
     pub const ROW_ACTIONS_W: f32 = 124.0;
 
