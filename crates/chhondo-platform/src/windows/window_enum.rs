@@ -1,4 +1,3 @@
-//! Enumerates real application windows (what Alt+Tab would show), on any virtual desktop.
 use ::windows::{
     core::PWSTR,
     Win32::{

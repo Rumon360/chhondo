@@ -84,7 +84,6 @@ impl Service {
                 Ok(())
             }
             Command::MoveWindowTo(w, to) => self.backend.move_window(*w, to).map_err(msg),
-            // UI-only commands.
             Command::Rename(_) | Command::OpenSettings => Ok(()),
         }
     }
@@ -157,7 +156,6 @@ mod tests {
 mod empty_tests {
     use super::*;
 
-    /// A backend that reports no desktops (e.g. an OS call that came back empty).
     struct Empty;
     impl DesktopBackend for Empty {
         fn capabilities(&self) -> Capabilities {

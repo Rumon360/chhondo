@@ -72,7 +72,6 @@ fn normalize_key(k: &str) -> Result<String, ShortcutError> {
     if let Some(n) = NAMED.iter().find(|n| n.eq_ignore_ascii_case(k)) {
         return Ok((*n).to_string());
     }
-    // F1..F24
     if let Some(num) = k.strip_prefix(['F', 'f']).and_then(|n| n.parse::<u8>().ok()) {
         if (1..=24).contains(&num) {
             return Ok(format!("F{num}"));
@@ -81,7 +80,6 @@ fn normalize_key(k: &str) -> Result<String, ShortcutError> {
     Err(ShortcutError::UnknownKey(k.to_string()))
 }
 
-/// Index pairs `(i, j)`, `i < j`, of shortcuts that are identical.
 pub fn find_conflicts(list: &[Shortcut]) -> Vec<(usize, usize)> {
     let mut out = vec![];
     for i in 0..list.len() {

@@ -27,7 +27,6 @@ pub struct PaletteItem {
     pub command: Command,
 }
 
-/// Display name: user name, else "Desktop N".
 pub fn display_name(d: &Desktop) -> String {
     if d.name.trim().is_empty() { format!("Desktop {}", d.index + 1) } else { d.name.clone() }
 }

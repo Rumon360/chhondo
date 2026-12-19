@@ -1,4 +1,3 @@
-//! Application wiring: global state, window management and the OS event loop.
 use crate::palette::PaletteView;
 use chhondo_core::{paths::config_dir, BindingAction, Command, Service, Settings, Shortcut};
 use chhondo_platform::{hotkeys::HotkeyManager, tray::Tray};
@@ -55,7 +54,6 @@ pub fn popup_options(cx: &App, w: f32, h: f32, y_offset: f32) -> WindowOptions {
     }
 }
 
-/// Closes the window if it is still open; returns whether one was closed.
 fn close(handle: Option<AnyWindowHandle>, cx: &mut App) -> bool {
     match handle {
         Some(h) => h.update(cx, |_, window, _| window.remove_window()).is_ok(),
@@ -82,12 +80,10 @@ pub fn toggle_palette(cx: &mut App) {
     .detach();
 }
 
-/// Opens Settings, or brings the existing window to the front.
 pub fn open_settings(cx: &mut App) {
     open_settings_on(None, cx)
 }
 
-/// Opens Settings on a given page ("shortcuts" or "general"), or brings the existing window forward.
 pub fn open_settings_on(page: Option<&'static str>, cx: &mut App) {
     if let Some(h) = cx.global::<OpenWindows>().settings {
         if h.update(cx, |_, window, _| window.activate_window()).is_ok() {
@@ -165,7 +161,6 @@ pub fn start(cx: &mut App) {
 
     let (tx, rx) = async_channel::unbounded::<AppEvent>();
 
-    // Desktop changes made anywhere (including by the OS) refresh open windows.
     let t = tx.clone();
     service.backend().subscribe(Box::new(move |_| {
         let _ = t.send_blocking(AppEvent::DesktopsChanged);
@@ -203,13 +198,11 @@ pub fn start(cx: &mut App) {
     }
     cx.set_global(StartupIssues(issues));
 
-    // Launching the app a second time brings up Settings in this running copy.
     let t = tx.clone();
     chhondo_platform::single_instance::on_second_launch(move || {
         let _ = t.send_blocking(AppEvent::Settings);
     });
 
-    // Tray / menu bar.
     match Tray::new(&[
         ("palette", "Search desktops"),
         ("settings", "Settings"),

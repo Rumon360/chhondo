@@ -147,7 +147,6 @@ mod tests {
         assert_eq!(m.registered(), 1);
         m.unregister_all();
         assert_eq!(m.registered(), 0);
-        // freed keys can be registered again
         m.register(&sc("Ctrl+Alt+Shift+F11"), "again").unwrap();
         m.unregister_all();
     }

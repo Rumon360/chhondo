@@ -21,14 +21,11 @@ pub const COMMON: &[(u16, &str)] = &[
     (27017, "MongoDB"),
 ];
 
-/// One program listening on one port, as the OS reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listener {
     pub port: u16,
     pub pid: u32,
-    /// Program name, e.g. "node.exe".
     pub name: String,
-    /// Address it listens on, e.g. "127.0.0.1" or "0.0.0.0".
     pub address: String,
 }
 
@@ -56,14 +53,11 @@ pub struct PortRow {
     /// What usually runs here (for common ports), or the kind of program that holds it.
     pub label: String,
     pub state: PortState,
-    /// Program name and PID, when something holds the port.
     pub process: Option<(String, u32)>,
-    /// One of the common ports.
     pub common: bool,
 }
 
 impl PortRow {
-    /// Case-insensitive match on the port, its label or the program's name.
     pub fn matches(&self, query: &str) -> bool {
         let q = query.trim().to_ascii_lowercase();
         q.is_empty()
@@ -82,7 +76,6 @@ pub fn is_system(name: &str, pid: u32) -> bool {
         )
 }
 
-/// The kind of program, from its file name: "node.exe" → "Node.js".
 pub fn runtime(name: &str) -> Option<&'static str> {
     let n = name.to_ascii_lowercase();
     let n = n.trim_end_matches(".exe");

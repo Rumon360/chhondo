@@ -40,8 +40,8 @@ fn live_rearrange_desktops() {
     let start = b.list_desktops().unwrap().len();
     assert!(b.can_reorder());
     let a = b.create().unwrap();
-    let c = b.create().unwrap(); // order: ..., a, c
-    b.move_desktop(&c, start).unwrap(); // c before a
+    let c = b.create().unwrap();
+    b.move_desktop(&c, start).unwrap();
     let ids: Vec<_> = b.list_desktops().unwrap().into_iter().map(|d| d.id).collect();
     assert_eq!(ids[start], c);
     assert_eq!(ids[start + 1], a);

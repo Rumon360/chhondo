@@ -43,7 +43,6 @@ impl Default for Settings {
     }
 }
 
-/// What a global shortcut does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingAction {
     Palette,
@@ -55,7 +54,6 @@ pub enum BindingAction {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
-    /// Shown to the user, e.g. "Search desktops" or "Go to Mail".
     pub what: String,
     pub keys: String,
     pub action: BindingAction,
@@ -82,7 +80,6 @@ impl Settings {
         self.desktop_keys.get(&id.0).map(String::as_str).filter(|k| !k.trim().is_empty())
     }
 
-    /// The jump key a desktop gets automatically: `<prefix>+<position>` for the first nine.
     pub fn default_key(&self, index: usize) -> Option<String> {
         (index < 9).then(|| format!("{}+{}", self.switch_prefix, index + 1))
     }
@@ -112,7 +109,6 @@ impl Settings {
         v
     }
 
-    /// Custom keys that belong to desktops that no longer exist.
     pub fn orphaned_keys(&self, desktops: &[Desktop]) -> Vec<(String, String)> {
         self.desktop_keys
             .iter()
@@ -121,7 +117,6 @@ impl Settings {
             .collect()
     }
 
-    /// Names of the bindings whose keys differ between `self` and `other`.
     pub fn changed_bindings(&self, other: &Settings, desktops: &[Desktop]) -> Vec<String> {
         let (a, b) = (self.all_bindings(desktops), other.all_bindings(desktops));
         let mut out = vec![];
@@ -219,7 +214,7 @@ mod tests {
         let mut s = Settings::default();
         s.desktop_keys.insert("d2".into(), "Ctrl+Alt+M".into());
         let mut ds = desks(3);
-        ds.swap(1, 2); // d2 is now second
+        ds.swap(1, 2);
         ds[0].index = 0;
         ds[1].index = 1;
         ds[2].index = 2;

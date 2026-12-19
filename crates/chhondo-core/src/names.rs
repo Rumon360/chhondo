@@ -4,7 +4,6 @@ use std::{collections::BTreeMap, path::{Path, PathBuf}};
 
 const FILE: &str = "names.toml";
 
-/// User-chosen desktop names, keyed by desktop ID.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Names {
     #[serde(default)]

@@ -34,7 +34,6 @@ impl PaletteView {
         let items = build_items(&snap.desktops, &[], &service.capabilities());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        // Like Raycast: clicking away dismisses.
         cx.observe_window_activation(window, |_, window, _| {
             if !window.is_window_active() {
                 window.remove_window();
@@ -286,7 +285,6 @@ fn group_label(t: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// The line icon shown before an item (from `assets/icons`).
 fn icon_for(item: &PaletteItem) -> &'static str {
     match &item.command {
         Command::Next => "chevron-right",
@@ -446,7 +444,7 @@ mod tests {
         let (view, cx) = cx.add_window_view(|w, cx| PaletteView::new(svc, w, cx));
         cx.simulate_keystrokes("up");
         view.read_with(cx, |v, _| assert_eq!(v.selected, v.shown.len() - 1));
-        cx.simulate_keystrokes("down down enter"); // Desktop 2
+        cx.simulate_keystrokes("down down enter");
         assert!(fake.list_desktops().unwrap()[1].is_current);
     }
 }

@@ -34,7 +34,6 @@ impl Tray {
         Ok(Self { _icon: icon, items })
     }
 
-    /// Calls `f` with the action id on a background thread for every menu click.
     pub fn spawn_listener(&self, f: impl Fn(String) + Send + 'static) {
         let items = self.items.clone();
         std::thread::spawn(move || {

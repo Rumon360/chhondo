@@ -38,7 +38,6 @@ pub fn acquire() -> bool {
     }
 }
 
-/// Ask the running copy to show its Settings window.
 #[cfg(windows)]
 pub fn signal_existing() {
     use ::windows::{core::w, Win32::System::Threading::{CreateEventW, SetEvent}};
@@ -49,7 +48,6 @@ pub fn signal_existing() {
     }
 }
 
-/// Runs `f` each time another launch calls `signal_existing`.
 #[cfg(windows)]
 pub fn on_second_launch(f: impl Fn() + Send + 'static) {
     use ::windows::{

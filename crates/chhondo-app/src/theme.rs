@@ -5,20 +5,16 @@ pub struct Theme;
 
 #[allow(dead_code)]
 impl Theme {
-    // Surfaces
     pub const BG: u32 = 0x161618;
     pub const SURFACE_HOVER: u32 = 0x1F1F23;
     pub const SURFACE_SELECTED: u32 = 0x2A2A30;
     pub const BORDER: u32 = 0x2E2E34;
     pub const CHIP: u32 = 0x26262B;
-    // Text
     pub const TEXT: u32 = 0xEDEDF0;
     pub const TEXT_MUTED: u32 = 0xA1A1AB;
     pub const TEXT_SUBTLE: u32 = 0x9696A0;
-    // Colors
     pub const ACCENT: u32 = 0x9B8CFF;
     pub const DANGER: u32 = 0xFF7A85;
-    // Port states.
     pub const FREE: u32 = 0x4ADE80;
     pub const BUSY: u32 = 0xFBBF24;
     pub const SYSTEM: u32 = 0x60A5FA;
@@ -36,7 +32,6 @@ impl Theme {
     pub const RADIUS_ICON: f32 = 6.0;
 
     // Settings layout. One content edge: text and icons sit EDGE from the window side.
-    // Surfaces (tabs, rows, buttons) start INSET in and pad SURFACE_PAD, so INSET + SURFACE_PAD = EDGE.
     pub const EDGE: f32 = 20.0;
     pub const INSET: f32 = 8.0;
     pub const SURFACE_PAD: f32 = 12.0;

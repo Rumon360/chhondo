@@ -1,4 +1,3 @@
-//! Read the programs listening on ports, and close one.
 use chhondo_core::Listener;
 
 pub fn list() -> Result<Vec<Listener>, String> {

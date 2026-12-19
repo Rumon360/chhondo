@@ -12,7 +12,6 @@ use gpui::{
 };
 use std::{rc::Rc, sync::Arc};
 
-/// What the view needs from the running app; replaced by a fake in tests.
 pub trait Host {
     fn current(&self, cx: &App) -> Settings;
     fn commit(&self, cx: &mut App, s: Settings) -> Result<(), String>;
@@ -81,7 +80,6 @@ enum Row {
     Next,
     Prev,
     Autostart,
-    /// Index into the visible list of ports.
     Port(usize),
 }
 
@@ -90,9 +88,7 @@ enum Mode {
     Recording,
     Rename(LineInput),
     ConfirmDelete,
-    /// Typing in the Ports search box.
     Search(LineInput),
-    /// Waiting for Enter to close the selected program.
     ConfirmClose,
 }
 
@@ -128,19 +124,16 @@ impl Tab {
     }
 }
 
-/// Dragged by a desktop row; dropping on another row moves it there.
 #[derive(Clone)]
 struct DraggedDesktop {
     index: usize,
     name: String,
 }
 
-/// What follows the pointer while dragging.
 struct DragGhost(String);
 
 impl gpui::Render for DragGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        // Fades in over 140 ms (ease-out). No other motion: the card simply follows the pointer.
         div()
             .pl(px(8.))
             .pr(px(14.))
@@ -183,7 +176,6 @@ pub struct SettingsView {
     scroll: ScrollHandle,
 }
 
-/// A normal, movable window with a title bar: this is the app's main screen, not a popup.
 pub fn window_options(cx: &App) -> gpui::WindowOptions {
     let bounds = gpui::Bounds::centered(None, gpui::size(px(620.), px(440.)), cx);
     gpui::WindowOptions {
@@ -197,7 +189,6 @@ pub fn window_options(cx: &App) -> gpui::WindowOptions {
     }
 }
 
-/// `page` is "shortcuts" or "general" to open on that tab; anything else opens Desktops.
 pub fn create(page: Option<&str>, window: &mut Window, cx: &mut Context<SettingsView>) -> SettingsView {
     let mut view = SettingsView::new(Rc::new(AppHost), window, cx);
     match page {
@@ -222,7 +213,6 @@ impl SettingsView {
                 cx.notify();
             })
             .detach();
-            // Keep the Ports tab current while it is showing.
             cx.spawn(async move |this, cx| loop {
                 cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
                 if this
@@ -253,7 +243,6 @@ impl SettingsView {
         }
     }
 
-    /// Re-read the ports, keeping the same port selected if it is still listed.
     fn refresh_ports(&mut self) {
         let keep = match self.selected_row() {
             Row::Port(i) => self.visible_ports().get(i).map(|p| p.port),
@@ -272,7 +261,6 @@ impl SettingsView {
         self.selected = self.selected.min(n.saturating_sub(1));
     }
 
-    /// Every port that passes the search box and the Free / In use / System filter.
     fn visible_ports(&self) -> Vec<PortRow> {
         build_ports(&self.listeners)
             .into_iter()
@@ -391,7 +379,6 @@ impl SettingsView {
                         if let Some(id) = self.desktop(i).map(|d| d.id.clone()) {
                             match self.service.execute(&Command::Remove(id.clone())) {
                                 Ok(()) => {
-                                    // Its key goes with it.
                                     let mut next = self.settings.clone();
                                     if next.desktop_keys.remove(&id.0).is_some() {
                                         self.apply(cx, next);
@@ -478,7 +465,6 @@ impl SettingsView {
         cx.stop_propagation();
     }
 
-    /// Enter / click: record a new key, or toggle the setting on the row.
     fn act_primary(&mut self, cx: &mut Context<Self>) {
         match self.selected_row() {
             Row::Autostart if self.tab != Tab::General => {}
@@ -535,7 +521,6 @@ impl SettingsView {
         }
     }
 
-    /// Rearrange: move the selected desktop up or down the list.
     fn act_move(&mut self, delta: isize) {
         if let Row::Desktop(i) = self.selected_row() {
             let to = i as isize + delta;
@@ -545,7 +530,6 @@ impl SettingsView {
         }
     }
 
-    /// Move the desktop at list position `from` to position `to`, and keep it selected.
     fn move_desktop(&mut self, from: usize, to: usize) {
         if from == to || to >= self.snap.desktops.len() {
             return;
@@ -887,7 +871,6 @@ impl SettingsView {
         }
     }
 
-    /// Free / In use / System: how many ports are in each state. Click one (or press F, U, S) to show only those.
     fn state_chips(&self, cx: &mut Context<Self>) -> AnyElement {
         let n = counts(&build_ports(&self.listeners));
         let chip = |id: &'static str, state: PortState, count: usize, cx: &mut Context<Self>| {
@@ -928,7 +911,6 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// The Ports tab's top line: a search field. Click it or press / to type.
     fn search_box(&self, cx: &mut Context<Self>) -> AnyElement {
         let typing = match &self.mode {
             Mode::Search(input) => Some(input),
@@ -1302,7 +1284,7 @@ mod tests {
         let host = port_host("portkill");
         let h = host.clone();
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("4 u delete"); // node.exe on 3000
+        cx.simulate_keystrokes("4 u delete");
         assert!(host.closed.borrow().is_empty(), "nothing happens before confirming");
         cx.simulate_keystrokes("escape");
         assert!(host.closed.borrow().is_empty());
@@ -1318,7 +1300,7 @@ mod tests {
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
         cx.simulate_keystrokes("4 s delete"); // svchost.exe is the only System port
         v.read_with(cx, |v, _| assert!(matches!(v.mode, Mode::Browse) && v.message.is_some()));
-        cx.simulate_keystrokes("enter s f delete"); // a free port
+        cx.simulate_keystrokes("enter s f delete");
         v.read_with(cx, |v, _| assert!(matches!(v.mode, Mode::Browse)));
         assert!(host.closed.borrow().is_empty());
     }
@@ -1341,7 +1323,7 @@ mod tests {
         let host = FakeHost::new("setkey", 3);
         let h = host.clone();
         let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("down enter"); // second desktop
+        cx.simulate_keystrokes("down enter");
         assert_eq!(*host.paused.borrow(), 1, "global shortcuts paused while recording");
         cx.simulate_keystrokes("ctrl-alt-m");
         assert_eq!(*host.paused.borrow(), 0);
@@ -1406,7 +1388,7 @@ mod tests {
         let host = FakeHost::new("move", 3);
         let h = host.clone();
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("enter ctrl-alt-m"); // key for the first desktop
+        cx.simulate_keystrokes("enter ctrl-alt-m");
         cx.simulate_keystrokes("shift-down shift-down");
         let ds = host.fake.list_desktops().unwrap();
         assert_eq!(ds[2].id, id(0), "first desktop is now last");
@@ -1462,7 +1444,7 @@ mod tests {
         let host = FakeHost::new("del", 3);
         let h = host.clone();
         let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("down enter ctrl-alt-m"); // give desktop 2 a key
+        cx.simulate_keystrokes("down enter ctrl-alt-m");
         cx.simulate_keystrokes("delete escape");
         assert_eq!(host.fake.list_desktops().unwrap().len(), 3, "escape cancels");
         cx.simulate_keystrokes("delete enter");
@@ -1497,7 +1479,7 @@ mod tests {
         let host = FakeHost::new("auto", 2);
         let h = host.clone();
         let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("3 enter"); // General tab
+        cx.simulate_keystrokes("3 enter");
         assert!(host.last().autostart);
     }
 
@@ -1529,7 +1511,7 @@ mod tests {
         let host = FakeHost::new("ext", 3);
         let h = host.clone();
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("down down"); // desktop 3
+        cx.simulate_keystrokes("down down");
         host.fake.remove(&id(2)).unwrap();
         v.update(cx, |v, _| v.reload());
         v.read_with(cx, |v, _| assert!(v.selected < v.rows().len()));

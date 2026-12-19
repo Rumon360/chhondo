@@ -6,7 +6,6 @@ pub mod windows;
 
 use chhondo_core::DesktopBackend;
 
-/// The backend for the OS we are running on.
 pub fn default_backend() -> Result<Box<dyn DesktopBackend>, chhondo_core::BackendError> {
     #[cfg(windows)]
     {

@@ -3,7 +3,6 @@
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineInput {
     text: String,
-    /// Byte offset, always on a char boundary.
     cursor: usize,
 }
 

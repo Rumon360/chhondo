@@ -9,7 +9,6 @@ struct State {
     listeners: Vec<Box<dyn Fn(DesktopEvent) + Send + Sync>>,
 }
 
-/// In-memory backend for tests and UI development.
 pub struct FakeBackend(Mutex<State>);
 
 impl FakeBackend {
