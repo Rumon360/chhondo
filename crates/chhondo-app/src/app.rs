@@ -149,9 +149,10 @@ fn handle(ev: AppEvent, cx: &mut App) {
         AppEvent::DesktopsChanged => {
             cx.update_global::<Generation, _>(|g, _| g.0 += 1);
             // Default jump keys follow desktop positions, so they are re-assigned when desktops change.
+            // Switching desktops also lands here; only re-register when a binding actually moved.
             if !cx.global::<Hotkeys>().paused {
                 let s = current_settings(cx);
-                apply_shortcuts(cx, &s);
+                apply_shortcuts_if_changed(cx, &s);
             }
         }
         AppEvent::Quit => cx.quit(),
@@ -210,7 +211,7 @@ pub fn start(cx: &mut App) {
             let _ = t.send_blocking(ev);
         });
     }
-    cx.set_global(Hotkeys { mgr: manager, paused: false });
+    cx.set_global(Hotkeys { mgr: manager, paused: false, applied: None });
     cx.set_global(SettingsGlobal { current: settings.clone(), dir: dir.clone() });
     apply_theme(cx, settings.theme);
     let mut issues = vec![];
@@ -276,6 +277,8 @@ struct Hotkeys {
     mgr: Option<HotkeyManager<AppEvent>>,
     /// True while the settings view is recording a key: global shortcuts are off so the pressed combo is captured.
     paused: bool,
+    /// What is registered now, when every binding registered without error. `None` after any failure, so it is retried.
+    applied: Option<Vec<chhondo_core::Binding>>,
 }
 impl Global for Hotkeys {}
 
@@ -292,14 +295,28 @@ pub fn current_settings(cx: &App) -> Settings {
 /// Registers every shortcut in `s`, replacing what was registered. Each binding is tried on its own:
 /// one that fails (taken by another app, mistyped) is returned as `(what, reason)` and the rest stay active.
 pub fn apply_shortcuts(cx: &mut App, s: &Settings) -> Vec<(String, String)> {
+    register_shortcuts(cx, s, true)
+}
+
+/// Like `apply_shortcuts`, but leaves the registered keys alone when nothing changed since the last clean apply.
+pub fn apply_shortcuts_if_changed(cx: &mut App, s: &Settings) -> Vec<(String, String)> {
+    register_shortcuts(cx, s, false)
+}
+
+fn register_shortcuts(cx: &mut App, s: &Settings, force: bool) -> Vec<(String, String)> {
     let desktops = service(cx).snapshot().map(|s| s.desktops).unwrap_or_default();
     let bindings = s.all_bindings(&desktops);
     let hk = cx.global_mut::<Hotkeys>();
+    if !force && hk.applied.as_ref() == Some(&bindings) {
+        return vec![];
+    }
     let Some(m) = hk.mgr.as_mut() else {
         return vec![("Shortcuts".into(), "Global shortcuts aren't available".into())];
     };
     m.unregister_all();
     hk.paused = false;
+    hk.applied = None;
+    let snapshot = bindings.clone();
     let mut errors = vec![];
     for b in bindings {
         let ev = match b.action {
@@ -314,6 +331,9 @@ pub fn apply_shortcuts(cx: &mut App, s: &Settings) -> Vec<(String, String)> {
             errors.push((b.what, e));
         }
     }
+    if errors.is_empty() {
+        hk.applied = Some(snapshot);
+    }
     errors
 }
 
@@ -324,6 +344,7 @@ impl Global for StartupIssues {}
 pub fn pause_shortcuts(cx: &mut App) {
     let hk = cx.global_mut::<Hotkeys>();
     hk.paused = true;
+    hk.applied = None;
     if let Some(m) = hk.mgr.as_mut() {
         m.unregister_all();
     }
