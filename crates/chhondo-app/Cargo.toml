@@ -8,3 +8,7 @@ gpui.workspace = true
 gpui_platform.workspace = true
 chhondo-core.workspace = true
 chhondo-platform.workspace = true
+async-channel = "2"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

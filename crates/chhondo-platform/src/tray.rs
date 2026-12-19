@@ -49,6 +49,18 @@ impl Tray {
         Ok(Self { _icon: icon, items })
     }
 
+    /// Calls `f` with the action id on a background thread for every menu click.
+    pub fn spawn_listener(&self, f: impl Fn(String) + Send + 'static) {
+        let items = self.items.clone();
+        std::thread::spawn(move || {
+            while let Ok(ev) = MenuEvent::receiver().recv() {
+                if let Some((_, a)) = items.iter().find(|(id, _)| *id == ev.id) {
+                    f(a.clone());
+                }
+            }
+        });
+    }
+
     pub fn poll(&self) -> Option<String> {
         let ev = MenuEvent::receiver().try_recv().ok()?;
         self.items.iter().find(|(id, _)| *id == ev.id).map(|(_, a)| a.clone())

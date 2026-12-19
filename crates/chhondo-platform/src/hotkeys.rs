@@ -93,6 +93,23 @@ impl<A: Clone> HotkeyManager<A> {
         self.actions.clear();
     }
 
+    /// Calls `f` on a background thread for every press. Blocks on the OS event queue, no polling.
+    pub fn spawn_listener(&self, f: impl Fn(A) + Send + 'static)
+    where
+        A: Send + 'static,
+    {
+        let actions = self.actions.clone();
+        std::thread::spawn(move || {
+            while let Ok(ev) = GlobalHotKeyEvent::receiver().recv() {
+                if ev.state == HotKeyState::Pressed {
+                    if let Some(a) = actions.get(&ev.id) {
+                        f(a.clone());
+                    }
+                }
+            }
+        });
+    }
+
     /// Non-blocking: next pressed action, if any.
     pub fn poll(&self) -> Option<A> {
         while let Ok(ev) = GlobalHotKeyEvent::receiver().try_recv() {

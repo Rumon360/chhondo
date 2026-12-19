@@ -23,7 +23,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             palette_hotkey: "Alt+Space".into(),
-            overview_hotkey: "Ctrl+Alt+Tab".into(),
+            overview_hotkey: "Ctrl+Alt+O".into(),
             switch_prefix: "Ctrl+Alt".into(),
             next_hotkey: "Ctrl+Alt+Right".into(),
             prev_hotkey: "Ctrl+Alt+Left".into(),

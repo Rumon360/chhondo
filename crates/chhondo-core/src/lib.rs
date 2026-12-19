@@ -5,6 +5,7 @@ pub mod model;
 pub mod names;
 pub mod paths;
 pub mod search;
+pub mod service;
 pub mod settings;
 pub mod shortcut;
 
@@ -14,5 +15,6 @@ pub use fake::FakeBackend;
 pub use model::*;
 pub use names::Names;
 pub use search::rank;
+pub use service::{Service, Snapshot};
 pub use settings::Settings;
 pub use shortcut::{find_conflicts, Mods, Shortcut, ShortcutError};
