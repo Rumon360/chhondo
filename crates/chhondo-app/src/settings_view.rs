@@ -77,7 +77,7 @@ impl Tab {
     }
     fn help(self) -> &'static str {
         match self {
-            Tab::Desktops => "Select a desktop and press Enter to give it a shortcut. Backspace removes it.",
+            Tab::Desktops => "Select a desktop and press Enter to give it a shortcut. Drag a row to rearrange.",
             Tab::Shortcuts => "These work anywhere, even when this window is closed.",
             Tab::General => "Changes save automatically.",
         }
@@ -85,6 +85,34 @@ impl Tab {
     fn next(self, by: isize) -> Tab {
         let i = Tab::ALL.iter().position(|t| *t == self).unwrap_or(0) as isize;
         Tab::ALL[(i + by).rem_euclid(3) as usize]
+    }
+}
+
+/// Dragged by a desktop row; dropping on another row moves it there.
+#[derive(Clone)]
+struct DraggedDesktop {
+    index: usize,
+    name: String,
+}
+
+/// What follows the pointer while dragging.
+struct DragGhost(String);
+
+impl gpui::Render for DragGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(12.))
+            .h(px(34.))
+            .flex()
+            .items_center()
+            .rounded(px(Theme::RADIUS_ROW))
+            .bg(c(Theme::SURFACE_SELECTED))
+            .border_1()
+            .border_color(c(Theme::BORDER))
+            .font_family(Theme::FONT)
+            .text_size(px(Theme::FONT_BODY))
+            .text_color(c(Theme::TEXT))
+            .child(self.0.clone())
     }
 }
 
@@ -345,20 +373,28 @@ impl SettingsView {
 
     /// Rearrange: move the selected desktop up or down the list.
     fn act_move(&mut self, delta: isize) {
-        let Row::Desktop(i) = self.selected_row() else { return };
-        let Some(id) = self.desktop(i).map(|d| d.id.clone()) else { return };
-        let to = i as isize + delta;
-        if to < 0 || to as usize >= self.snap.desktops.len() {
+        if let Row::Desktop(i) = self.selected_row() {
+            let to = i as isize + delta;
+            if to >= 0 {
+                self.move_desktop(i, to as usize);
+            }
+        }
+    }
+
+    /// Move the desktop at list position `from` to position `to`, and keep it selected.
+    fn move_desktop(&mut self, from: usize, to: usize) {
+        if from == to || to >= self.snap.desktops.len() {
             return;
         }
+        let Some(id) = self.desktop(from).map(|d| d.id.clone()) else { return };
         if !self.service.backend().can_reorder() {
             self.message = Some("Can't rearrange desktops on this system".into());
             return;
         }
-        match self.service.backend().move_desktop(&id, to as usize) {
+        match self.service.backend().move_desktop(&id, to) {
             Ok(()) => {
                 self.reload();
-                self.selected = to as usize;
+                self.selected = to;
             }
             Err(e) => self.message = Some(e.to_string()),
         }
@@ -420,6 +456,19 @@ impl SettingsView {
         match row {
             Row::Desktop(di) => {
                 let Some(d) = self.desktop(*di) else { return base.into_any_element() };
+                let di_copy = *di;
+                let base = base
+                    .on_drag(DraggedDesktop { index: di_copy, name: display_name(d) }, |dragged, _, _, cx| {
+                        let name = dragged.name.clone();
+                        cx.new(|_| DragGhost(name))
+                    })
+                    .drag_over::<DraggedDesktop>(|style, _, _, _| style.bg(c(Theme::SURFACE_HOVER)).border_t_2().border_color(c(Theme::ACCENT)))
+                    .on_drop(cx.listener(move |this, dragged: &DraggedDesktop, _, cx| {
+                        if matches!(this.mode, Mode::Browse) {
+                            this.move_desktop(dragged.index, di_copy);
+                            cx.notify();
+                        }
+                    }));
                 let renaming = match (&self.mode, sel) {
                     (Mode::Rename(input), true) => Some(input),
                     _ => None,
@@ -920,6 +969,19 @@ mod tests {
         assert_eq!(host.last().desktop_keys.get(&id(0).0).map(String::as_str), Some("Ctrl+Alt+M"));
         cx.simulate_keystrokes("shift-down"); // already last: nothing happens
         assert_eq!(host.fake.list_desktops().unwrap()[2].id, id(0));
+    }
+
+    #[gpui::test]
+    fn dropping_a_row_on_another_moves_that_desktop(cx: &mut TestAppContext) {
+        let host = FakeHost::new("drag", 3);
+        let h = host.clone();
+        let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        v.update(cx, |v, _| v.move_desktop(2, 0)); // what dropping row 3 on row 1 does
+        let ids: Vec<_> = host.fake.list_desktops().unwrap().into_iter().map(|d| d.id).collect();
+        assert_eq!(ids, vec![id(2), id(0), id(1)]);
+        v.read_with(cx, |v, _| assert_eq!(v.selected, 0));
+        v.update(cx, |v, _| v.move_desktop(1, 1)); // dropping on itself does nothing
+        assert_eq!(host.fake.list_desktops().unwrap()[1].id, id(0));
     }
 
     #[gpui::test]
