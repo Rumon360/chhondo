@@ -96,6 +96,10 @@ impl PaletteView {
                 window.remove_window();
                 crate::app::open_overview(cx);
             }
+            Command::OpenSettings => {
+                window.remove_window();
+                crate::settings_view::open(cx);
+            }
             other => match self.service.execute(&other) {
                 Ok(()) => window.remove_window(),
                 Err(m) => self.message = Some(m),
@@ -291,6 +295,7 @@ fn glyph_for(item: &PaletteItem) -> String {
         (_, Command::Next) => "›".into(),
         (_, Command::Prev) => "‹".into(),
         (_, Command::OpenOverview) => "▦".into(),
+        (_, Command::OpenSettings) => "⚙".into(),
         (_, Command::Create) => "+".into(),
         (_, Command::Rename(_)) => "R".into(),
         (_, Command::Remove(_)) => "×".into(),

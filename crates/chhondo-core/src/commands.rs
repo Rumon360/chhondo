@@ -10,6 +10,7 @@ pub enum Command {
     Rename(DesktopId),
     MoveWindowTo(WindowId, DesktopId),
     OpenOverview,
+    OpenSettings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +62,7 @@ pub fn build_items(desktops: &[Desktop], windows: &[WindowInfo], caps: &Capabili
     items.push(act("Next desktop", "Switch right", Command::Next));
     items.push(act("Previous desktop", "Switch left", Command::Prev));
     items.push(act("Show overview", "All desktops and apps", Command::OpenOverview));
+    items.push(act("Settings", "Desktop keys, shortcuts, start on login", Command::OpenSettings));
     if caps.can_create {
         items.push(act("New desktop", "Create and switch", Command::Create));
     }
@@ -106,5 +108,16 @@ mod tests {
         let w = WindowInfo { id: WindowId(1), title: "".into(), app_name: "Notepad".into(), desktop: DesktopId("d0".into()) };
         let items = build_items(&[d(0, true)], &[w], &ALL);
         assert!(items.iter().any(|i| i.group == Group::Windows && i.title == "Notepad"));
+    }
+}
+
+#[cfg(test)]
+mod settings_item_tests {
+    use super::*;
+
+    #[test]
+    fn settings_is_always_offered() {
+        let caps = Capabilities { can_create: false, can_remove: false, can_move_window: false, can_rename_native: false };
+        assert!(build_items(&[], &[], &caps).iter().any(|i| i.command == Command::OpenSettings));
     }
 }

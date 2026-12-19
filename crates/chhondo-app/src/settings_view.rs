@@ -1,13 +1,14 @@
-//! Settings: shortcuts (record-a-key) and start on login. Keyboard only.
+//! Settings: a key for each desktop, desktop management, global shortcuts, start on login. Keyboard only.
 use crate::{
+    input::LineInput,
     theme::{c, Theme},
     ui::{hint, kbd},
 };
-use chhondo_core::{from_key_event, Settings};
+use chhondo_core::{display_name, from_key_event, Command, Desktop, Service, Settings, Snapshot};
 use gpui::{
-    div, prelude::*, px, AnyElement, App, Context, FocusHandle, Focusable, FontWeight, KeyDownEvent, Window,
+    div, prelude::*, px, AnyElement, App, Context, FocusHandle, Focusable, FontWeight, KeyDownEvent, ScrollHandle, Window,
 };
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 /// What the view needs from the running app; replaced by a fake in tests.
 pub trait Host {
@@ -15,6 +16,7 @@ pub trait Host {
     fn commit(&self, cx: &mut App, s: Settings) -> Result<(), String>;
     fn pause_shortcuts(&self, cx: &mut App);
     fn resume_shortcuts(&self, cx: &mut App);
+    fn service(&self, cx: &App) -> Arc<Service>;
 }
 
 struct AppHost;
@@ -32,29 +34,44 @@ impl Host for AppHost {
         let s = crate::app::current_settings(cx);
         crate::app::apply_shortcuts(cx, &s);
     }
+    fn service(&self, cx: &App) -> Arc<Service> {
+        crate::app::service(cx)
+    }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq, Debug)]
 enum Row {
+    Desktop(usize),
+    /// A saved key whose desktop no longer exists (desktop id).
+    Orphan(String),
     Palette,
     Overview,
     Next,
     Prev,
     Autostart,
 }
-const ROWS: [Row; 5] = [Row::Palette, Row::Overview, Row::Next, Row::Prev, Row::Autostart];
+
+enum Mode {
+    Browse,
+    Recording,
+    Rename(LineInput),
+    ConfirmDelete,
+}
 
 pub struct SettingsView {
     host: Rc<dyn Host>,
+    service: Arc<Service>,
     settings: Settings,
+    snap: Snapshot,
     selected: usize,
-    recording: bool,
+    mode: Mode,
     message: Option<String>,
     focus: FocusHandle,
+    scroll: ScrollHandle,
 }
 
 pub fn open(cx: &mut App) {
-    let opts = crate::app::popup_options(cx, 560., 420., 40.);
+    let opts = crate::app::popup_options(cx, 640., 600., 30.);
     cx.open_window(opts, |window, cx| cx.new(|cx| SettingsView::new(Rc::new(AppHost), window, cx))).detach_and_log_err(cx);
     cx.activate(true);
 }
@@ -63,98 +80,381 @@ impl SettingsView {
     pub fn new(host: Rc<dyn Host>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let service = host.service(cx);
         let settings = host.current(cx);
-        Self { host, settings, selected: 0, recording: false, message: None, focus }
-    }
-
-    fn label(row: Row) -> &'static str {
-        match row {
-            Row::Palette => "Open palette",
-            Row::Overview => "Show overview",
-            Row::Next => "Next desktop",
-            Row::Prev => "Previous desktop",
-            Row::Autostart => "Start on login",
+        let snap = service.snapshot().unwrap_or_default();
+        if cx.try_global::<crate::overview::Generation>().is_some() {
+            cx.observe_global::<crate::overview::Generation>(|this, cx| {
+                this.reload();
+                cx.notify();
+            })
+            .detach();
         }
+        Self { host, service, settings, snap, selected: 0, mode: Mode::Browse, message: None, focus, scroll: ScrollHandle::new() }
     }
 
-    fn field(s: &mut Settings, row: Row) -> Option<&mut String> {
-        match row {
-            Row::Palette => Some(&mut s.palette_hotkey),
-            Row::Overview => Some(&mut s.overview_hotkey),
-            Row::Next => Some(&mut s.next_hotkey),
-            Row::Prev => Some(&mut s.prev_hotkey),
-            Row::Autostart => None,
+    fn reload(&mut self) {
+        if let Ok(s) = self.service.snapshot() {
+            self.snap = s;
+        }
+        let n = self.rows().len();
+        self.selected = self.selected.min(n.saturating_sub(1));
+    }
+
+    fn rows(&self) -> Vec<Row> {
+        let mut v: Vec<Row> = (0..self.snap.desktops.len()).map(Row::Desktop).collect();
+        for (id, _) in self.settings.orphaned_keys(&self.snap.desktops) {
+            v.push(Row::Orphan(id));
+        }
+        v.extend([Row::Palette, Row::Overview, Row::Next, Row::Prev, Row::Autostart]);
+        v
+    }
+
+    fn selected_row(&self) -> Row {
+        self.rows().get(self.selected).cloned().unwrap_or(Row::Autostart)
+    }
+
+    fn desktop(&self, i: usize) -> Option<&Desktop> {
+        self.snap.desktops.get(i)
+    }
+
+    fn apply(&mut self, cx: &mut Context<Self>, next: Settings) {
+        match self.host.commit(cx, next.clone()) {
+            Ok(()) => self.settings = next,
+            Err(m) => self.message = Some(m),
         }
     }
 
     fn finish_recording(&mut self, cx: &mut Context<Self>) {
-        self.recording = false;
+        self.mode = Mode::Browse;
         self.host.resume_shortcuts(cx);
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
+        let key = k.key.as_str();
         self.message = None;
-        let row = ROWS[self.selected];
-        if self.recording {
-            if k.key == "escape" {
-                self.finish_recording(cx);
-            } else if let Some(sc) = from_key_event(&k.key, k.modifiers.control, k.modifiers.alt, k.modifiers.shift, k.modifiers.platform) {
-                let mut next = self.settings.clone();
-                if let Some(f) = Self::field(&mut next, row) {
-                    *f = sc.to_string();
-                }
-                self.finish_recording(cx);
-                match self.host.commit(cx, next.clone()) {
-                    Ok(()) => self.settings = next,
-                    Err(m) => self.message = Some(m),
-                }
-            } else {
-                self.message = Some("Hold Ctrl, Alt or Shift while pressing a key".into());
-            }
-        } else {
-            match k.key.as_str() {
-                "escape" => window.remove_window(),
-                "down" => self.selected = (self.selected + 1) % ROWS.len(),
-                "up" => self.selected = (self.selected + ROWS.len() - 1) % ROWS.len(),
-                "enter" | "space" => {
-                    if row == Row::Autostart {
-                        let mut next = self.settings.clone();
-                        next.autostart = !next.autostart;
-                        match self.host.commit(cx, next.clone()) {
-                            Ok(()) => self.settings = next,
-                            Err(m) => self.message = Some(m),
+        let row = self.selected_row();
+        match &mut self.mode {
+            Mode::Recording => {
+                if key == "escape" {
+                    self.finish_recording(cx);
+                } else if let Some(sc) = from_key_event(key, k.modifiers.control, k.modifiers.alt, k.modifiers.shift, k.modifiers.platform) {
+                    let mut next = self.settings.clone();
+                    let keys = sc.to_string();
+                    match &row {
+                        Row::Desktop(i) => {
+                            if let Some(d) = self.snap.desktops.get(*i) {
+                                next.desktop_keys.insert(d.id.0.clone(), keys);
+                            }
                         }
-                    } else {
-                        self.recording = true;
-                        self.host.pause_shortcuts(cx);
+                        Row::Palette => next.palette_hotkey = keys,
+                        Row::Overview => next.overview_hotkey = keys,
+                        Row::Next => next.next_hotkey = keys,
+                        Row::Prev => next.prev_hotkey = keys,
+                        _ => {}
+                    }
+                    self.finish_recording(cx);
+                    self.apply(cx, next);
+                } else {
+                    self.message = Some("Hold Ctrl, Alt or Shift while pressing a key".into());
+                }
+            }
+            Mode::Rename(input) => match key {
+                "escape" => self.mode = Mode::Browse,
+                "enter" => {
+                    let name = input.text().to_string();
+                    if let Row::Desktop(i) = row {
+                        if let Some(id) = self.desktop(i).map(|d| d.id.clone()) {
+                            if let Err(m) = self.service.rename(&id, &name) {
+                                self.message = Some(m);
+                            }
+                        }
+                    }
+                    self.mode = Mode::Browse;
+                    self.reload();
+                }
+                "backspace" if k.modifiers.control => input.backspace_word(),
+                "backspace" => input.backspace(),
+                "delete" => input.delete(),
+                "left" => input.left(),
+                "right" => input.right(),
+                "home" => input.home(),
+                "end" => input.end(),
+                _ => {
+                    if let (Some(ch), false) = (&k.key_char, k.modifiers.control) {
+                        input.insert(ch);
                     }
                 }
-                _ => {}
+            },
+            Mode::ConfirmDelete => {
+                if key == "enter" {
+                    if let Row::Desktop(i) = row {
+                        if let Some(id) = self.desktop(i).map(|d| d.id.clone()) {
+                            match self.service.execute(&Command::Remove(id.clone())) {
+                                Ok(()) => {
+                                    // Its key goes with it.
+                                    let mut next = self.settings.clone();
+                                    if next.desktop_keys.remove(&id.0).is_some() {
+                                        self.apply(cx, next);
+                                    }
+                                }
+                                Err(m) => self.message = Some(m),
+                            }
+                        }
+                    }
+                }
+                self.mode = Mode::Browse;
+                self.reload();
+            }
+            Mode::Browse => {
+                let n = self.rows().len();
+                match key {
+                    "escape" => window.remove_window(),
+                    "down" => self.selected = (self.selected + 1) % n,
+                    "up" => self.selected = (self.selected + n - 1) % n,
+                    "enter" | "space" => match row {
+                        Row::Autostart => {
+                            let mut next = self.settings.clone();
+                            next.autostart = !next.autostart;
+                            self.apply(cx, next);
+                        }
+                        Row::Orphan(_) => {}
+                        _ => {
+                            self.mode = Mode::Recording;
+                            self.host.pause_shortcuts(cx);
+                        }
+                    },
+                    // Clear a desktop's custom key (it falls back to Ctrl+Alt+N), or drop a leftover key.
+                    "backspace" => match row {
+                        Row::Desktop(i) => {
+                            if let Some(id) = self.desktop(i).map(|d| d.id.0.clone()) {
+                                let mut next = self.settings.clone();
+                                if next.desktop_keys.remove(&id).is_some() {
+                                    self.apply(cx, next);
+                                }
+                            }
+                        }
+                        Row::Orphan(id) => {
+                            let mut next = self.settings.clone();
+                            next.desktop_keys.remove(&id);
+                            self.apply(cx, next);
+                        }
+                        _ => {}
+                    },
+                    "r" => {
+                        if let Row::Desktop(i) = row {
+                            let name = self.desktop(i).map(|d| d.name.clone()).unwrap_or_default();
+                            self.mode = Mode::Rename(LineInput::with_text(&name));
+                        }
+                    }
+                    "n" => {
+                        if self.service.capabilities().can_create {
+                            match self.service.backend().create() {
+                                Ok(_) => {
+                                    self.reload();
+                                    self.selected = self.snap.desktops.len().saturating_sub(1);
+                                }
+                                Err(e) => self.message = Some(e.to_string()),
+                            }
+                        } else {
+                            self.message = Some("This system can't create desktops from here".into());
+                        }
+                    }
+                    "delete" => {
+                        if let Row::Desktop(_) = row {
+                            if !self.service.capabilities().can_remove {
+                                self.message = Some("This system can't delete desktops from here".into());
+                            } else if self.snap.desktops.len() <= 1 {
+                                self.message = Some("Can't delete the only desktop".into());
+                            } else {
+                                self.mode = Mode::ConfirmDelete;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
         cx.notify();
         cx.stop_propagation();
     }
 
-    fn value(&self, row: Row) -> AnyElement {
+    fn key_chips(keys: &str, color: u32) -> AnyElement {
+        div()
+            .flex()
+            .gap(px(4.))
+            .text_color(c(color))
+            .children(keys.split('+').map(kbd))
+            .into_any_element()
+    }
+
+    fn row_view(&self, i: usize, row: &Row) -> AnyElement {
+        let sel = i == self.selected;
+        let recording = sel && matches!(self.mode, Mode::Recording);
+        let base = div()
+            .h(px(46.))
+            .flex_none()
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .rounded(px(Theme::RADIUS_ROW))
+            .bg(c(if sel { Theme::SURFACE_SELECTED } else { Theme::BG }));
+        let label = |t: String| div().flex_1().min_w_0().truncate().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::TEXT)).child(t);
+        let pressing = || {
+            div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::ACCENT)).child("Press the new shortcut…").into_any_element()
+        };
         match row {
-            Row::Autostart => div()
-                .text_size(px(Theme::FONT_CAPTION))
-                .text_color(c(if self.settings.autostart { Theme::ACCENT } else { Theme::TEXT_SUBTLE }))
-                .child(if self.settings.autostart { "On" } else { "Off" })
-                .into_any_element(),
-            _ => {
-                let keys = match row {
-                    Row::Palette => &self.settings.palette_hotkey,
-                    Row::Overview => &self.settings.overview_hotkey,
-                    Row::Next => &self.settings.next_hotkey,
-                    _ => &self.settings.prev_hotkey,
+            Row::Desktop(di) => {
+                let Some(d) = self.desktop(*di) else { return base.into_any_element() };
+                let windows = self.snap.windows.iter().filter(|w| w.desktop == d.id).count();
+                let renaming = match (&self.mode, sel) {
+                    (Mode::Rename(input), true) => Some(input),
+                    _ => None,
                 };
-                div().flex().gap(px(4.)).children(keys.split('+').map(kbd)).into_any_element()
+                let name: AnyElement = match renaming {
+                    Some(input) => div()
+                        .flex()
+                        .items_center()
+                        .child(input.before_cursor().to_string())
+                        .child(div().w(px(1.5)).h(px(16.)).bg(c(Theme::ACCENT)))
+                        .child(input.after_cursor().to_string())
+                        .into_any_element(),
+                    None => div().truncate().child(display_name(d)).into_any_element(),
+                };
+                let key: AnyElement = if recording {
+                    pressing()
+                } else if let Some(k) = self.settings.custom_key(&d.id) {
+                    Self::key_chips(k, Theme::ACCENT)
+                } else if let Some(k) = self.settings.default_key(d.index) {
+                    if self.settings.all_bindings(&self.snap.desktops).iter().any(|b| b.is_default && b.keys == k) {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child("default"))
+                            .child(Self::key_chips(&k, Theme::TEXT_MUTED))
+                            .into_any_element()
+                    } else {
+                        div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::TEXT_SUBTLE)).child("No shortcut").into_any_element()
+                    }
+                } else {
+                    div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::TEXT_SUBTLE)).child("No shortcut").into_any_element()
+                };
+                base.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .size(px(24.))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(Theme::RADIUS_ICON))
+                                .bg(c(Theme::CHIP))
+                                .text_size(px(Theme::FONT_CAPTION))
+                                .text_color(c(if d.is_current { Theme::ACCENT } else { Theme::TEXT_MUTED }))
+                                .child((di + 1).to_string()),
+                        )
+                        .child(div().min_w_0().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::TEXT)).child(name))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(Theme::FONT_LABEL))
+                                .text_color(c(Theme::TEXT_SUBTLE))
+                                .child(match windows {
+                                    0 => "no windows".to_string(),
+                                    1 => "1 window".to_string(),
+                                    n => format!("{n} windows"),
+                                }),
+                        ),
+                )
+                .child(key)
+                .into_any_element()
+            }
+            Row::Orphan(id) => {
+                let keys = self.settings.desktop_keys.get(id).cloned().unwrap_or_default();
+                base.child(label("A deleted desktop".to_string()))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child("not active"))
+                            .child(Self::key_chips(&keys, Theme::TEXT_MUTED)),
+                    )
+                    .into_any_element()
+            }
+            Row::Autostart => base
+                .child(label("Start on login".to_string()))
+                .child(
+                    div()
+                        .text_size(px(Theme::FONT_CAPTION))
+                        .text_color(c(if self.settings.autostart { Theme::ACCENT } else { Theme::TEXT_SUBTLE }))
+                        .child(if self.settings.autostart { "On" } else { "Off" }),
+                )
+                .into_any_element(),
+            other => {
+                let (name, keys) = match other {
+                    Row::Palette => ("Open palette", &self.settings.palette_hotkey),
+                    Row::Overview => ("Show overview", &self.settings.overview_hotkey),
+                    Row::Next => ("Next desktop", &self.settings.next_hotkey),
+                    _ => ("Previous desktop", &self.settings.prev_hotkey),
+                };
+                base.child(label(name.to_string()))
+                    .child(if recording { pressing() } else { Self::key_chips(keys, Theme::TEXT_MUTED) })
+                    .into_any_element()
             }
         }
     }
+
+    fn footer(&self) -> AnyElement {
+        let bar = div().h(px(44.)).flex_none().px(px(14.)).flex().items_center().gap(px(12.)).border_t_1().border_color(c(Theme::BORDER));
+        if let Some(m) = &self.message {
+            return bar.text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child(m.clone()).into_any_element();
+        }
+        match &self.mode {
+            Mode::Recording => bar.child(hint("esc", "Cancel")),
+            Mode::Rename(_) => bar.child(hint("↵", "Save name")).child(hint("esc", "Cancel")),
+            Mode::ConfirmDelete => bar
+                .child(div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child("Delete this desktop? Its windows move to a neighbour."))
+                .child(hint("↵", "Delete"))
+                .child(hint("esc", "Cancel")),
+            Mode::Browse => match self.selected_row() {
+                Row::Desktop(_) => bar
+                    .child(hint("↵", "Set key"))
+                    .child(hint("⌫", "Clear key"))
+                    .child(hint("R", "Rename"))
+                    .child(hint("N", "New"))
+                    .child(hint("Del", "Delete"))
+                    .child(hint("esc", "Close")),
+                Row::Orphan(_) => bar.child(hint("⌫", "Remove")).child(hint("esc", "Close")),
+                Row::Autostart => bar.child(hint("↵", "Toggle")).child(hint("↑↓", "Navigate")).child(hint("esc", "Close")),
+                _ => bar.child(hint("↵", "Change")).child(hint("↑↓", "Navigate")).child(hint("esc", "Close")),
+            },
+        }
+        .into_any_element()
+    }
+}
+
+fn section(t: &str) -> AnyElement {
+    div()
+        .h(px(30.))
+        .flex_none()
+        .px(px(12.))
+        .pt(px(10.))
+        .text_size(px(Theme::FONT_LABEL))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(c(Theme::TEXT_SUBTLE))
+        .child(t.to_string())
+        .into_any_element()
 }
 
 impl Focusable for SettingsView {
@@ -165,25 +465,25 @@ impl Focusable for SettingsView {
 
 impl gpui::Render for SettingsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = ROWS.iter().enumerate().map(|(i, &row)| {
-            let sel = i == self.selected;
-            let recording_here = sel && self.recording;
-            div()
-                .h(px(44.))
-                .px(px(12.))
-                .flex()
-                .items_center()
-                .justify_between()
-                .rounded(px(Theme::RADIUS_ROW))
-                .bg(c(if sel { Theme::SURFACE_SELECTED } else { Theme::BG }))
-                .child(div().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::TEXT)).child(Self::label(row)))
-                .child(if recording_here {
-                    div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::ACCENT)).child("Press the new shortcut…").into_any_element()
-                } else {
-                    self.value(row)
-                })
-                .into_any_element()
-        });
+        let rows = self.rows();
+        let mut children: Vec<AnyElement> = vec![];
+        let mut selected_child = 0;
+        for (i, row) in rows.iter().enumerate() {
+            let heading = match row {
+                Row::Desktop(0) => Some("Desktops · give each one its own key"),
+                Row::Palette => Some("Shortcuts"),
+                Row::Autostart => Some("General"),
+                _ => None,
+            };
+            if let Some(h) = heading {
+                children.push(section(h));
+            }
+            if i == self.selected {
+                selected_child = children.len();
+            }
+            children.push(self.row_view(i, row));
+        }
+        self.scroll.scroll_to_item(selected_child);
         div()
             .id("settings")
             .track_focus(&self.focus)
@@ -200,6 +500,7 @@ impl gpui::Render for SettingsView {
             .child(
                 div()
                     .h(px(54.))
+                    .flex_none()
                     .px(px(18.))
                     .flex()
                     .items_center()
@@ -210,47 +511,56 @@ impl gpui::Render for SettingsView {
                     .text_color(c(Theme::TEXT))
                     .child("Settings"),
             )
-            .child(div().flex_1().p(px(Theme::PAD_LIST)).flex().flex_col().children(rows).child(
-                div()
-                    .px(px(12.))
-                    .pt(px(12.))
-                    .text_size(px(Theme::FONT_CAPTION))
-                    .text_color(c(Theme::TEXT_SUBTLE))
-                    .child(format!("Jump to a desktop with {}+1 … 9", self.settings.switch_prefix)),
-            ))
             .child(
                 div()
-                    .h(px(40.))
-                    .px(px(14.))
+                    .id("settings-list")
+                    .flex_1()
+                    .min_h_0()
+                    .p(px(Theme::PAD_LIST))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
                     .flex()
-                    .items_center()
-                    .gap(px(14.))
-                    .border_t_1()
-                    .border_color(c(Theme::BORDER))
-                    .children(match &self.message {
-                        Some(m) => vec![div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child(m.clone()).into_any_element()],
-                        None if self.recording => vec![hint("esc", "Cancel")],
-                        None => vec![hint("↵", "Change"), hint("↑↓", "Navigate"), hint("esc", "Close")],
-                    }),
+                    .flex_col()
+                    .children(children),
             )
+            .child(self.footer())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chhondo_core::{DesktopBackend, DesktopId, FakeBackend};
     use gpui::TestAppContext;
     use std::cell::RefCell;
 
-    #[derive(Default)]
     struct FakeHost {
         committed: RefCell<Vec<Settings>>,
         paused: RefCell<i32>,
         fail_with: RefCell<Option<String>>,
+        service: Arc<Service>,
+        fake: Arc<FakeBackend>,
+    }
+    impl FakeHost {
+        fn new(tag: &str, n: usize) -> Rc<Self> {
+            let dir = std::env::temp_dir().join(format!("chhondo-set-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let fake = Arc::new(FakeBackend::new(n));
+            Rc::new(Self {
+                committed: RefCell::default(),
+                paused: RefCell::default(),
+                fail_with: RefCell::default(),
+                service: Arc::new(Service::new(fake.clone(), dir)),
+                fake,
+            })
+        }
+        fn last(&self) -> Settings {
+            self.committed.borrow().last().cloned().expect("a commit")
+        }
     }
     impl Host for FakeHost {
         fn current(&self, _: &App) -> Settings {
-            Settings::default()
+            self.committed.borrow().last().cloned().unwrap_or_default()
         }
         fn commit(&self, _: &mut App, s: Settings) -> Result<(), String> {
             if let Some(m) = self.fail_with.borrow().clone() {
@@ -265,46 +575,62 @@ mod tests {
         fn resume_shortcuts(&self, _: &mut App) {
             *self.paused.borrow_mut() -= 1;
         }
+        fn service(&self, _: &App) -> Arc<Service> {
+            self.service.clone()
+        }
+    }
+
+    fn id(i: usize) -> DesktopId {
+        DesktopId(format!("fake-{i}"))
     }
 
     #[gpui::test]
-    fn recording_a_shortcut_commits_it_and_resumes_hotkeys(cx: &mut TestAppContext) {
-        let host = Rc::new(FakeHost::default());
+    fn setting_a_key_for_a_desktop_saves_it_by_desktop_id(cx: &mut TestAppContext) {
+        let host = FakeHost::new("setkey", 3);
         let h = host.clone();
         let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("enter");
-        assert_eq!(*host.paused.borrow(), 1, "hotkeys paused while recording");
-        cx.simulate_keystrokes("ctrl-shift-p");
+        cx.simulate_keystrokes("down enter"); // second desktop
+        assert_eq!(*host.paused.borrow(), 1, "global shortcuts paused while recording");
+        cx.simulate_keystrokes("ctrl-alt-m");
         assert_eq!(*host.paused.borrow(), 0);
-        assert_eq!(host.committed.borrow()[0].palette_hotkey, "Ctrl+Shift+P");
+        assert_eq!(host.last().desktop_keys.get(&id(1).0).map(String::as_str), Some("Ctrl+Alt+M"));
+    }
+
+    #[gpui::test]
+    fn backspace_clears_a_desktops_key(cx: &mut TestAppContext) {
+        let host = FakeHost::new("clear", 2);
+        let h = host.clone();
+        let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("enter ctrl-alt-m backspace");
+        assert!(host.last().desktop_keys.is_empty());
     }
 
     #[gpui::test]
     fn plain_key_is_rejected_while_recording(cx: &mut TestAppContext) {
-        let host = Rc::new(FakeHost::default());
+        let host = FakeHost::new("plain", 2);
         let h = host.clone();
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
         cx.simulate_keystrokes("enter a");
         assert!(host.committed.borrow().is_empty());
-        v.read_with(cx, |v, _| assert!(v.recording && v.message.is_some()));
+        v.read_with(cx, |v, _| assert!(matches!(v.mode, Mode::Recording) && v.message.is_some()));
     }
 
     #[gpui::test]
-    fn failed_commit_shows_error_and_keeps_old_value(cx: &mut TestAppContext) {
-        let host = Rc::new(FakeHost::default());
-        *host.fail_with.borrow_mut() = Some("Open palette: Shortcut is already in use".into());
+    fn conflict_shows_the_reason_and_keeps_the_old_key(cx: &mut TestAppContext) {
+        let host = FakeHost::new("conflict", 2);
+        *host.fail_with.borrow_mut() = Some("Open palette and Go to Desktop 1 use the same shortcut".into());
         let h = host.clone();
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("enter ctrl-alt-x");
+        cx.simulate_keystrokes("enter alt-space");
         v.read_with(cx, |v, _| {
-            assert_eq!(v.settings.palette_hotkey, "Alt+Space");
-            assert!(v.message.as_deref().unwrap().contains("already in use"));
+            assert!(v.settings.desktop_keys.is_empty());
+            assert!(v.message.as_deref().unwrap().contains("same shortcut"));
         });
     }
 
     #[gpui::test]
     fn escape_cancels_recording_without_changes(cx: &mut TestAppContext) {
-        let host = Rc::new(FakeHost::default());
+        let host = FakeHost::new("esc", 2);
         let h = host.clone();
         let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
         cx.simulate_keystrokes("enter escape");
@@ -313,11 +639,80 @@ mod tests {
     }
 
     #[gpui::test]
+    fn rename_a_desktop_from_settings(cx: &mut TestAppContext) {
+        let host = FakeHost::new("rename", 2);
+        let h = host.clone();
+        let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("r");
+        cx.simulate_input("Mail");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(host.service.snapshot().unwrap().desktops[0].name, "Mail");
+    }
+
+    #[gpui::test]
+    fn n_creates_a_desktop_without_switching_to_it(cx: &mut TestAppContext) {
+        let host = FakeHost::new("new", 2);
+        let h = host.clone();
+        let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("n");
+        let ds = host.fake.list_desktops().unwrap();
+        assert_eq!(ds.len(), 3);
+        assert!(ds[0].is_current);
+    }
+
+    #[gpui::test]
+    fn delete_needs_confirmation_and_drops_the_desktops_key(cx: &mut TestAppContext) {
+        let host = FakeHost::new("del", 3);
+        let h = host.clone();
+        let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("down enter ctrl-alt-m"); // give desktop 2 a key
+        cx.simulate_keystrokes("delete escape");
+        assert_eq!(host.fake.list_desktops().unwrap().len(), 3, "escape cancels");
+        cx.simulate_keystrokes("delete enter");
+        assert_eq!(host.fake.list_desktops().unwrap().len(), 2);
+        assert!(host.last().desktop_keys.is_empty(), "its key is dropped with it");
+    }
+
+    #[gpui::test]
+    fn deleting_the_last_desktop_is_refused(cx: &mut TestAppContext) {
+        let host = FakeHost::new("last", 1);
+        let h = host.clone();
+        let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("delete");
+        assert_eq!(host.fake.list_desktops().unwrap().len(), 1);
+        v.read_with(cx, |v, _| assert_eq!(v.message.as_deref(), Some("Can't delete the only desktop")));
+    }
+
+    #[gpui::test]
+    fn a_leftover_key_for_a_missing_desktop_can_be_removed(cx: &mut TestAppContext) {
+        let host = FakeHost::new("orphan", 2);
+        let mut s = Settings::default();
+        s.desktop_keys.insert("gone".into(), "Ctrl+Alt+Q".into());
+        host.committed.borrow_mut().push(s);
+        let h = host.clone();
+        let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("down down backspace"); // the orphan row follows the 2 desktops
+        assert!(host.last().desktop_keys.is_empty());
+    }
+
+    #[gpui::test]
     fn autostart_toggles_with_enter_on_its_row(cx: &mut TestAppContext) {
-        let host = Rc::new(FakeHost::default());
+        let host = FakeHost::new("auto", 2);
         let h = host.clone();
         let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
         cx.simulate_keystrokes("up enter"); // wraps to the last row
-        assert!(host.committed.borrow()[0].autostart);
+        assert!(host.last().autostart);
+    }
+
+    #[gpui::test]
+    fn selection_stays_valid_when_a_desktop_disappears_behind_our_back(cx: &mut TestAppContext) {
+        let host = FakeHost::new("ext", 3);
+        let h = host.clone();
+        let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("down down"); // desktop 3
+        host.fake.remove(&id(2)).unwrap();
+        v.update(cx, |v, _| v.reload());
+        v.read_with(cx, |v, _| assert!(v.selected < v.rows().len()));
+        cx.simulate_keystrokes("enter escape"); // must not panic
     }
 }

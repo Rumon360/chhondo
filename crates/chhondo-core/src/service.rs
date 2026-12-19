@@ -85,7 +85,7 @@ impl Service {
             }
             Command::MoveWindowTo(w, to) => self.backend.move_window(*w, to).map_err(msg),
             // UI-only commands.
-            Command::Rename(_) | Command::OpenOverview => Ok(()),
+            Command::Rename(_) | Command::OpenOverview | Command::OpenSettings => Ok(()),
         }
     }
 }

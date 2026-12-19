@@ -16,5 +16,5 @@ pub use model::*;
 pub use names::Names;
 pub use search::rank;
 pub use service::{Service, Snapshot};
-pub use settings::Settings;
+pub use settings::{Binding, BindingAction, Settings};
 pub use shortcut::{find_conflicts, from_key_event, Mods, Shortcut, ShortcutError};

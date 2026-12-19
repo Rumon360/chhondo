@@ -1,6 +1,6 @@
 //! Application wiring: global state, window management and the OS event loop.
 use crate::{overview::OverviewView, palette::PaletteView};
-use chhondo_core::{paths::config_dir, Command, Service, Settings, Shortcut};
+use chhondo_core::{paths::config_dir, BindingAction, Command, Service, Settings, Shortcut};
 use chhondo_platform::{hotkeys::HotkeyManager, tray::Tray};
 use gpui::{
     prelude::*, px, size, AnyWindowHandle, App, Bounds, Global, WindowBackgroundAppearance, WindowBounds,
@@ -12,7 +12,7 @@ use std::sync::Arc;
 pub enum AppEvent {
     TogglePalette,
     ToggleOverview,
-    Jump(usize),
+    SwitchTo(chhondo_core::DesktopId),
     Next,
     Prev,
     Settings,
@@ -114,13 +114,16 @@ fn handle(ev: AppEvent, cx: &mut App) {
         AppEvent::ToggleOverview => toggle_overview(cx),
         AppEvent::Next => run(Command::Next),
         AppEvent::Prev => run(Command::Prev),
-        AppEvent::Jump(i) => {
-            if let Some(d) = svc.snapshot().ok().and_then(|s| s.desktops.into_iter().nth(i)) {
-                run(Command::SwitchTo(d.id));
+        AppEvent::SwitchTo(id) => run(Command::SwitchTo(id)),
+        AppEvent::Settings => crate::settings_view::open(cx),
+        AppEvent::DesktopsChanged => {
+            cx.update_global::<crate::overview::Generation, _>(|g, _| g.0 += 1);
+            // Default jump keys follow desktop positions, so they are re-assigned when desktops change.
+            if !cx.global::<Hotkeys>().paused {
+                let s = current_settings(cx);
+                apply_shortcuts(cx, &s);
             }
         }
-        AppEvent::Settings => crate::settings_view::open(cx),
-        AppEvent::DesktopsChanged => cx.update_global::<crate::overview::Generation, _>(|g, _| g.0 += 1),
         AppEvent::Quit => cx.quit(),
     }
 }
@@ -164,13 +167,14 @@ pub fn start(cx: &mut App) {
             let _ = t.send_blocking(ev);
         });
     }
-    cx.set_global(Hotkeys { mgr: manager });
+    cx.set_global(Hotkeys { mgr: manager, paused: false });
     cx.set_global(SettingsGlobal { current: settings.clone(), dir: dir.clone() });
     let mut issues = vec![];
     for (what, e) in apply_shortcuts(cx, &settings) {
         issues.push(format!("{what}: {e}"));
     }
-    if let Err(e) = settings.validate() {
+    let desktops = service.snapshot().map(|s| s.desktops).unwrap_or_default();
+    if let Err(e) = settings.validate(&desktops) {
         if !issues.contains(&e) {
             issues.push(e);
         }
@@ -214,6 +218,7 @@ pub fn start(cx: &mut App) {
     let show = std::env::args().skip_while(|a| a != "--show").nth(1).unwrap_or_else(|| "palette".into());
     match show.as_str() {
         "overview" => open_overview(cx),
+        "settings" => crate::settings_view::open(cx),
         "none" => {}
         _ => toggle_palette(cx),
     }
@@ -221,6 +226,8 @@ pub fn start(cx: &mut App) {
 
 struct Hotkeys {
     mgr: Option<HotkeyManager<AppEvent>>,
+    /// True while the settings view is recording a key: global shortcuts are off so the pressed combo is captured.
+    paused: bool,
 }
 impl Global for Hotkeys {}
 
@@ -237,18 +244,26 @@ pub fn current_settings(cx: &App) -> Settings {
 /// Registers every shortcut in `s`, replacing what was registered. Each binding is tried on its own:
 /// one that fails (taken by another app, mistyped) is returned as `(what, reason)` and the rest stay active.
 pub fn apply_shortcuts(cx: &mut App, s: &Settings) -> Vec<(String, String)> {
-    let Some(m) = cx.global_mut::<Hotkeys>().mgr.as_mut() else {
+    let desktops = service(cx).snapshot().map(|s| s.desktops).unwrap_or_default();
+    let bindings = s.all_bindings(&desktops);
+    let hk = cx.global_mut::<Hotkeys>();
+    let Some(m) = hk.mgr.as_mut() else {
         return vec![("Shortcuts".into(), "Global shortcuts aren't available".into())];
     };
     m.unregister_all();
-    let events = [AppEvent::TogglePalette, AppEvent::ToggleOverview, AppEvent::Next, AppEvent::Prev]
-        .into_iter()
-        .chain((0..9).map(AppEvent::Jump));
+    hk.paused = false;
     let mut errors = vec![];
-    for ((what, keys), ev) in s.bindings().into_iter().zip(events) {
-        let result = Shortcut::parse(&keys).map_err(|e| e.to_string()).and_then(|sc| m.register(&sc, ev).map_err(|e| e.to_string()));
+    for b in bindings {
+        let ev = match b.action {
+            BindingAction::Palette => AppEvent::TogglePalette,
+            BindingAction::Overview => AppEvent::ToggleOverview,
+            BindingAction::Next => AppEvent::Next,
+            BindingAction::Prev => AppEvent::Prev,
+            BindingAction::Desktop(id) => AppEvent::SwitchTo(id),
+        };
+        let result = Shortcut::parse(&b.keys).map_err(|e| e.to_string()).and_then(|sc| m.register(&sc, ev).map_err(|e| e.to_string()));
         if let Err(e) = result {
-            errors.push((what, e));
+            errors.push((b.what, e));
         }
     }
     errors
@@ -259,7 +274,9 @@ pub struct StartupIssues(pub Vec<String>);
 impl Global for StartupIssues {}
 
 pub fn pause_shortcuts(cx: &mut App) {
-    if let Some(m) = cx.global_mut::<Hotkeys>().mgr.as_mut() {
+    let hk = cx.global_mut::<Hotkeys>();
+    hk.paused = true;
+    if let Some(m) = hk.mgr.as_mut() {
         m.unregister_all();
     }
 }
@@ -268,10 +285,11 @@ pub fn pause_shortcuts(cx: &mut App) {
 pub fn commit_settings(cx: &mut App, new: Settings) -> Result<(), String> {
     let old = current_settings(cx);
     // A settings file that was already broken must not block unrelated changes.
-    if old.validate().is_ok() {
-        new.validate()?;
+    let desktops = service(cx).snapshot().map(|s| s.desktops).unwrap_or_default();
+    if old.validate(&desktops).is_ok() {
+        new.validate(&desktops)?;
     }
-    let changed = old.changed_bindings(&new);
+    let changed = old.changed_bindings(&new, &desktops);
     let errors = apply_shortcuts(cx, &new);
     if let Some((what, e)) = errors.iter().find(|(w, _)| changed.contains(w)) {
         let message = format!("{what}: {e}");
