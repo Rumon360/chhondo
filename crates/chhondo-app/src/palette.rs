@@ -286,21 +286,20 @@ fn group_label(t: &str) -> AnyElement {
         .into_any_element()
 }
 
-fn glyph_for(item: &PaletteItem) -> String {
-    match (&item.group, &item.command) {
-        (_, Command::Next) => "›".into(),
-        (_, Command::Prev) => "‹".into(),
-        (_, Command::OpenSettings) => "⚙".into(),
-        (_, Command::Create) => "+".into(),
-        (_, Command::Rename(_)) => "R".into(),
-        (_, Command::Remove(_)) => "×".into(),
-        (Group::Windows, _) => item.subtitle.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(),
-        _ => item.title.chars().filter(|c| c.is_ascii_digit()).collect::<String>(),
+/// The line icon shown before an item (from `assets/icons`).
+fn icon_for(item: &PaletteItem) -> &'static str {
+    match &item.command {
+        Command::Next => "chevron-right",
+        Command::Prev => "chevron-left",
+        Command::OpenSettings => "settings",
+        Command::Create => "plus",
+        Command::Rename(_) => "pencil",
+        Command::Remove(_) => "trash-2",
+        _ => "monitor",
     }
 }
 
 fn row(item: &PaletteItem, selected: bool) -> AnyElement {
-    let glyph = glyph_for(item);
     let current = item.subtitle == "Current desktop";
     div()
         .h(px(44.))
@@ -320,10 +319,7 @@ fn row(item: &PaletteItem, selected: bool) -> AnyElement {
                 .justify_center()
                 .rounded(px(Theme::RADIUS_ICON))
                 .bg(c(Theme::CHIP))
-                .text_size(px(Theme::FONT_CAPTION))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(c(if selected { Theme::ACCENT } else { Theme::TEXT_MUTED }))
-                .child(glyph),
+                .child(crate::ui::icon(icon_for(item), 15., if selected { Theme::ACCENT } else { Theme::TEXT_MUTED })),
         )
         .child(
             div()

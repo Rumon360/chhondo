@@ -10,6 +10,9 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         let svg = match path {
             "icons/grip-vertical.svg" => include_str!("../../../assets/icons/grip-vertical.svg"),
+            "icons/chevron-right.svg" => include_str!("../../../assets/icons/chevron-right.svg"),
+            "icons/chevron-left.svg" => include_str!("../../../assets/icons/chevron-left.svg"),
+            "icons/settings.svg" => include_str!("../../../assets/icons/settings.svg"),
             "icons/plus.svg" => include_str!("../../../assets/icons/plus.svg"),
             "icons/trash-2.svg" => include_str!("../../../assets/icons/trash-2.svg"),
             "icons/pencil.svg" => include_str!("../../../assets/icons/pencil.svg"),
