@@ -14,9 +14,6 @@ impl LineInput {
     pub fn text(&self) -> &str {
         &self.text
     }
-    pub fn cursor(&self) -> usize {
-        self.cursor
-    }
     pub fn before_cursor(&self) -> &str {
         &self.text[..self.cursor]
     }

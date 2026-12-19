@@ -77,7 +77,7 @@ impl SettingsView {
         }
     }
 
-    fn field<'a>(s: &'a mut Settings, row: Row) -> Option<&'a mut String> {
+    fn field(s: &mut Settings, row: Row) -> Option<&mut String> {
         match row {
             Row::Palette => Some(&mut s.palette_hotkey),
             Row::Overview => Some(&mut s.overview_hotkey),
@@ -196,7 +196,7 @@ impl gpui::Render for SettingsView {
             .border_color(c(Theme::BORDER))
             .rounded(px(Theme::RADIUS_WINDOW))
             .overflow_hidden()
-            .font_family("Segoe UI Variable Text")
+            .font_family(Theme::FONT)
             .child(
                 div()
                     .h(px(54.))

@@ -33,13 +33,17 @@ impl Theme {
 
     // Motion (ms). Frequent, keyboard-driven UI: short and ease-out only.
     pub const ENTER_MS: u64 = 140;
+
+    /// UI font per platform; GPUI falls back to a system font if the name is missing.
+    pub const FONT: &'static str = if cfg!(target_os = "macos") { ".AppleSystemUIFont" } else { "Segoe UI Variable Text" };
 }
 
 pub fn c(hex: u32) -> Rgba {
     rgb(hex)
 }
 
-pub fn luminance(hex: u32) -> f64 {
+#[cfg(test)]
+fn luminance(hex: u32) -> f64 {
     let ch = |v: u32| {
         let s = v as f64 / 255.0;
         if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
@@ -47,7 +51,8 @@ pub fn luminance(hex: u32) -> f64 {
     0.2126 * ch((hex >> 16) & 0xff) + 0.7152 * ch((hex >> 8) & 0xff) + 0.0722 * ch(hex & 0xff)
 }
 
-pub fn contrast(a: u32, b: u32) -> f64 {
+#[cfg(test)]
+fn contrast(a: u32, b: u32) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }

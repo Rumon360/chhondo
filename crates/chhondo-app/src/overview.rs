@@ -392,7 +392,7 @@ impl gpui::Render for OverviewView {
             .border_color(c(Theme::BORDER))
             .rounded(px(20.))
             .overflow_hidden()
-            .font_family("Segoe UI Variable Text")
+            .font_family(Theme::FONT)
             .child(
                 div()
                     .h(px(52.))

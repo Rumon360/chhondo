@@ -28,7 +28,7 @@ pub fn to_hotkey(s: &Shortcut) -> Result<HotKey, HotkeyError> {
     if s.mods.ctrl { m |= Modifiers::CONTROL }
     if s.mods.alt { m |= Modifiers::ALT }
     if s.mods.shift { m |= Modifiers::SHIFT }
-    if s.mods.meta { m |= Modifiers::SUPER }
+    if s.mods.meta { m |= Modifiers::META }
     let code = key_code(&s.key).ok_or_else(|| HotkeyError::UnsupportedKey(s.key.clone()))?;
     Ok(HotKey::new(if m.is_empty() { None } else { Some(m) }, code))
 }

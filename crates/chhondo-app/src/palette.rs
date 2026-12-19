@@ -366,7 +366,7 @@ impl gpui::Render for PaletteView {
             .border_color(c(Theme::BORDER))
             .rounded(px(Theme::RADIUS_WINDOW))
             .overflow_hidden()
-            .font_family("Segoe UI Variable Text")
+            .font_family(Theme::FONT)
             .child(self.input_row())
             .child(self.list())
             .child(self.footer())
