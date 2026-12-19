@@ -113,6 +113,7 @@ impl gpui::Render for DragGhost {
             .border_1()
             .border_color(c(Theme::ACCENT))
             .shadow_lg()
+            .cursor_grabbing()
             .font_family(Theme::FONT)
             .text_size(px(Theme::FONT_BODY))
             .text_color(c(Theme::TEXT))
@@ -436,6 +437,7 @@ impl SettingsView {
         let recording = sel && matches!(self.mode, Mode::Recording);
         let base = div()
             .id(("row", i))
+            .debug_selector(|| format!("row-{i}"))
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
@@ -468,6 +470,7 @@ impl SettingsView {
                 let Some(d) = self.desktop(*di) else { return base.into_any_element() };
                 let di_copy = *di;
                 let base = base
+                    .cursor_grab()
                     .border_t_2()
                     .border_color(c(Theme::BG))
                     .on_drag(DraggedDesktop { index: di_copy, name: display_name(d) }, |dragged, _, _, cx| {
@@ -521,6 +524,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(px(10.))
+                        .child(div().ml(px(-4.)).mr(px(-4.)).child(icon("grip-vertical", 14., Theme::TEXT_SUBTLE)))
                         .child(
                             div()
                                 .size(px(24.))
@@ -994,6 +998,23 @@ mod tests {
         v.read_with(cx, |v, _| assert_eq!(v.selected, 0));
         v.update(cx, |v, _| v.move_desktop(1, 1)); // dropping on itself does nothing
         assert_eq!(host.fake.list_desktops().unwrap()[1].id, id(0));
+    }
+
+    #[gpui::test]
+    fn dragging_a_row_with_the_mouse_rearranges(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, MouseButton};
+        let host = FakeHost::new("mousedrag", 3);
+        let h = host.clone();
+        let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.run_until_parked();
+        let from = cx.debug_bounds("row-0").expect("row 0 rendered").center();
+        let to = cx.debug_bounds("row-2").expect("row 2 rendered").center();
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(from + gpui::point(gpui::px(0.), gpui::px(10.)), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        let ids: Vec<_> = host.fake.list_desktops().unwrap().into_iter().map(|d| d.id).collect();
+        assert_eq!(ids, vec![id(1), id(2), id(0)]);
     }
 
     #[gpui::test]
