@@ -570,9 +570,9 @@ impl SettingsView {
             Mode::Browse => match self.selected_row() {
                 Row::Desktop(_) => bar
                     .child(Self::button("b-set", "↵", "Set key", cx, |t, cx| t.act_primary(cx)))
-                    .child(Self::button("b-clear", "⌫", "Clear key", cx, |t, cx| t.act_clear(cx)))
-                    .child(Self::button("b-up", "⇧↑", "Move up", cx, |t, _| t.act_move(-1)))
-                    .child(Self::button("b-down", "⇧↓", "Move down", cx, |t, _| t.act_move(1)))
+                    .child(Self::button("b-clear", "⌫", "Clear", cx, |t, cx| t.act_clear(cx)))
+                    .child(Self::button("b-up", "⇧↑", "Up", cx, |t, _| t.act_move(-1)))
+                    .child(Self::button("b-down", "⇧↓", "Down", cx, |t, _| t.act_move(1)))
                     .child(Self::button("b-rename", "R", "Rename", cx, |t, _| t.act_rename()))
                     .child(Self::button("b-new", "N", "New", cx, |t, _| t.act_new()))
                     .child(Self::button("b-del", "Del", "Delete", cx, |t, _| t.act_delete()))
