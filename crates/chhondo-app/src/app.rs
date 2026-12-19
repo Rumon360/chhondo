@@ -34,7 +34,7 @@ pub fn service(cx: &App) -> Arc<Service> {
     cx.global::<ServiceGlobal>().0.clone()
 }
 
-fn popup_options(cx: &App, w: f32, h: f32, y_offset: f32) -> WindowOptions {
+pub fn popup_options(cx: &App, w: f32, h: f32, y_offset: f32) -> WindowOptions {
     let mut bounds = Bounds::centered(None, size(px(w), px(h)), cx);
     bounds.origin.y -= px(y_offset);
     WindowOptions {
@@ -150,36 +150,24 @@ pub fn start(cx: &mut App) {
 
     // Global shortcuts. A shortcut that can't be registered is reported; the rest still work.
     let settings = Settings::load(&dir);
-    let mut hotkeys = match HotkeyManager::<AppEvent>::new() {
+    let mut manager = match HotkeyManager::<AppEvent>::new() {
         Ok(h) => Some(h),
         Err(e) => {
             eprintln!("chhondo: shortcuts unavailable: {e}");
             None
         }
     };
-    if let Some(h) = hotkeys.as_mut() {
-        let mut bind = |keys: &str, ev: AppEvent| match Shortcut::parse(keys) {
-            Ok(s) => {
-                if let Err(e) = h.register(&s, ev) {
-                    eprintln!("chhondo: {keys}: {e}");
-                }
-            }
-            Err(e) => eprintln!("chhondo: {keys}: {e}"),
-        };
-        bind(&settings.palette_hotkey, AppEvent::TogglePalette);
-        bind(&settings.overview_hotkey, AppEvent::ToggleOverview);
-        bind(&settings.next_hotkey, AppEvent::Next);
-        bind(&settings.prev_hotkey, AppEvent::Prev);
-        for n in 1..=9usize {
-            bind(&format!("{}+{n}", settings.switch_prefix), AppEvent::Jump(n - 1));
-        }
+    if let Some(m) = manager.as_mut() {
         let t = tx.clone();
-        h.spawn_listener(move |ev| {
+        m.spawn_listener(move |ev| {
             let _ = t.send_blocking(ev);
         });
     }
-    // Keep the manager alive for the whole run.
-    std::mem::forget(hotkeys);
+    cx.set_global(Hotkeys { mgr: manager });
+    cx.set_global(SettingsGlobal { current: settings.clone(), dir: dir.clone() });
+    if let Err(e) = apply_shortcuts(cx, &settings) {
+        eprintln!("chhondo: {e}");
+    }
 
     // Tray / menu bar.
     match Tray::new(&[
@@ -218,4 +206,67 @@ pub fn start(cx: &mut App) {
         "none" => {}
         _ => toggle_palette(cx),
     }
+}
+
+struct Hotkeys {
+    mgr: Option<HotkeyManager<AppEvent>>,
+}
+impl Global for Hotkeys {}
+
+struct SettingsGlobal {
+    current: Settings,
+    dir: std::path::PathBuf,
+}
+impl Global for SettingsGlobal {}
+
+pub fn current_settings(cx: &App) -> Settings {
+    cx.global::<SettingsGlobal>().current.clone()
+}
+
+/// Registers every shortcut in `s`, replacing what was registered. A shortcut that fails (taken by
+/// another app, say) is reported; the others stay active.
+pub fn apply_shortcuts(cx: &mut App, s: &Settings) -> Result<(), String> {
+    s.validate()?;
+    let m = cx.global_mut::<Hotkeys>().mgr.as_mut().ok_or("Global shortcuts aren't available")?;
+    m.unregister_all();
+    let events = [AppEvent::TogglePalette, AppEvent::ToggleOverview, AppEvent::Next, AppEvent::Prev]
+        .into_iter()
+        .chain((0..9).map(AppEvent::Jump));
+    let mut first_err = None;
+    for ((what, keys), ev) in s.bindings().into_iter().zip(events) {
+        let result = Shortcut::parse(&keys).map_err(|e| e.to_string()).and_then(|sc| m.register(&sc, ev).map_err(|e| e.to_string()));
+        if let Err(e) = result {
+            first_err.get_or_insert(format!("{what}: {e}"));
+        }
+    }
+    first_err.map_or(Ok(()), Err)
+}
+
+pub fn pause_shortcuts(cx: &mut App) {
+    if let Some(m) = cx.global_mut::<Hotkeys>().mgr.as_mut() {
+        m.unregister_all();
+    }
+}
+
+/// Applies, then saves, new settings. On failure nothing changes and the old shortcuts are restored.
+pub fn commit_settings(cx: &mut App, new: Settings) -> Result<(), String> {
+    let old = current_settings(cx);
+    if let Err(e) = apply_shortcuts(cx, &new) {
+        let _ = apply_shortcuts(cx, &old);
+        return Err(e);
+    }
+    let dir = cx.global::<SettingsGlobal>().dir.clone();
+    new.save(&dir).map_err(|_| "Couldn't save settings".to_string())?;
+    if new.autostart != old.autostart {
+        if let Err(e) = chhondo_platform::autostart::set_enabled("Chhondo", new.autostart) {
+            eprintln!("chhondo: autostart: {e}");
+            let mut reverted = new.clone();
+            reverted.autostart = old.autostart;
+            let _ = reverted.save(&dir);
+            cx.global_mut::<SettingsGlobal>().current = reverted;
+            return Err("Couldn't change start on login".into());
+        }
+    }
+    cx.global_mut::<SettingsGlobal>().current = new;
+    Ok(())
 }

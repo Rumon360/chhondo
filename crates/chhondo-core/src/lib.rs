@@ -17,4 +17,4 @@ pub use names::Names;
 pub use search::rank;
 pub use service::{Service, Snapshot};
 pub use settings::Settings;
-pub use shortcut::{find_conflicts, Mods, Shortcut, ShortcutError};
+pub use shortcut::{find_conflicts, from_key_event, Mods, Shortcut, ShortcutError};

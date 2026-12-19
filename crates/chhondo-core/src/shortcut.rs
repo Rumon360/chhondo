@@ -126,3 +126,53 @@ mod tests {
         assert_eq!(find_conflicts(&l), vec![(0, 2)]);
     }
 }
+
+impl std::fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let m = &self.mods;
+        for (on, name) in [(m.ctrl, "Ctrl"), (m.alt, "Alt"), (m.shift, "Shift"), (m.meta, "Super")] {
+            if on {
+                write!(f, "{name}+")?;
+            }
+        }
+        write!(f, "{}", self.key)
+    }
+}
+
+/// Builds a shortcut from a GPUI-style key name (`"space"`, `"1"`, `"f5"`, `"pageup"`) and modifiers.
+/// Returns `None` for keys that can't be shortcuts or when a plain key has no modifier (it would
+/// steal normal typing system-wide); function keys may stand alone.
+pub fn from_key_event(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Option<Shortcut> {
+    let name = match key {
+        "pageup" => "PageUp".to_string(),
+        "pagedown" => "PageDown".to_string(),
+        k => k.to_string(),
+    };
+    let key = normalize_key(&name).ok()?;
+    let is_fkey = key.len() > 1 && key.starts_with('F') && key[1..].chars().all(|c| c.is_ascii_digit());
+    if !(ctrl || alt || shift || meta) && !is_fkey {
+        return None;
+    }
+    Some(Shortcut { mods: Mods { ctrl, alt, shift, meta }, key })
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::*;
+
+    #[test]
+    fn display_round_trips_through_parse() {
+        for s in ["Ctrl+Alt+1", "Alt+Space", "Ctrl+Shift+F5", "Super+Left"] {
+            assert_eq!(Shortcut::parse(s).unwrap().to_string(), s);
+        }
+    }
+
+    #[test]
+    fn from_key_event_requires_a_modifier_except_function_keys() {
+        assert_eq!(from_key_event("a", false, false, false, false), None);
+        assert_eq!(from_key_event("f5", false, false, false, false).unwrap().to_string(), "F5");
+        assert_eq!(from_key_event("space", false, true, false, false).unwrap().to_string(), "Alt+Space");
+        assert_eq!(from_key_event("pageup", true, false, false, false).unwrap().to_string(), "Ctrl+PageUp");
+        assert_eq!(from_key_event("é", true, false, false, false), None);
+    }
+}

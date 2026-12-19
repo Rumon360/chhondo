@@ -100,3 +100,60 @@ mod tests {
         assert!(Settings::default().save(&blocker.join("sub")).is_err());
     }
 }
+
+impl Settings {
+    /// Every global shortcut this configuration asks for, as `(what it does, keys)`.
+    pub fn bindings(&self) -> Vec<(String, String)> {
+        let mut v = vec![
+            ("Open palette".to_string(), self.palette_hotkey.clone()),
+            ("Show overview".to_string(), self.overview_hotkey.clone()),
+            ("Next desktop".to_string(), self.next_hotkey.clone()),
+            ("Previous desktop".to_string(), self.prev_hotkey.clone()),
+        ];
+        for n in 1..=9 {
+            v.push((format!("Go to desktop {n}"), format!("{}+{n}", self.switch_prefix)));
+        }
+        v
+    }
+
+    /// Checks every shortcut parses and none are used twice. The message is fit to show the user.
+    pub fn validate(&self) -> Result<(), String> {
+        let b = self.bindings();
+        let mut parsed = vec![];
+        for (what, keys) in &b {
+            parsed.push(crate::Shortcut::parse(keys).map_err(|e| format!("{what}: {e}"))?);
+        }
+        if let Some((i, j)) = crate::find_conflicts(&parsed).first() {
+            return Err(format!("{} and {} use the same shortcut", b[*i].0, b[*j].0));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod validate_tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid() {
+        assert_eq!(Settings::default().validate(), Ok(()));
+    }
+
+    #[test]
+    fn duplicate_shortcuts_are_reported_by_name() {
+        let s = Settings { next_hotkey: "Alt+Space".into(), ..Default::default() };
+        assert_eq!(s.validate(), Err("Open palette and Next desktop use the same shortcut".to_string()));
+    }
+
+    #[test]
+    fn garbage_shortcut_is_reported() {
+        let s = Settings { palette_hotkey: "Ctrl+".into(), ..Default::default() };
+        assert!(s.validate().unwrap_err().starts_with("Open palette"));
+    }
+
+    #[test]
+    fn prefix_collision_with_jump_keys_is_caught() {
+        let s = Settings { next_hotkey: "Ctrl+Alt+1".into(), ..Default::default() };
+        assert!(s.validate().is_err());
+    }
+}

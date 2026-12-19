@@ -4,7 +4,10 @@ use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
 };
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 #[derive(Debug)]
 pub enum HotkeyError {
@@ -66,22 +69,30 @@ fn key_code(k: &str) -> Option<Code> {
     })
 }
 
-pub struct HotkeyManager<A: Clone> {
+type Actions<A> = Arc<Mutex<HashMap<u32, A>>>;
+
+pub struct HotkeyManager<A: Clone + Send + 'static> {
     mgr: GlobalHotKeyManager,
-    actions: HashMap<u32, A>,
+    actions: Actions<A>,
     keys: Vec<HotKey>,
+    listening: bool,
 }
 
-impl<A: Clone> HotkeyManager<A> {
+impl<A: Clone + Send + 'static> HotkeyManager<A> {
     pub fn new() -> Result<Self, HotkeyError> {
-        Ok(Self { mgr: GlobalHotKeyManager::new().map_err(|e| HotkeyError::Os(e.to_string()))?, actions: HashMap::new(), keys: vec![] })
+        Ok(Self {
+            mgr: GlobalHotKeyManager::new().map_err(|e| HotkeyError::Os(e.to_string()))?,
+            actions: Arc::default(),
+            keys: vec![],
+            listening: false,
+        })
     }
 
     /// An already-taken key returns `Err`; previously registered keys stay active.
     pub fn register(&mut self, s: &Shortcut, action: A) -> Result<(), HotkeyError> {
         let hk = to_hotkey(s)?;
         self.mgr.register(hk).map_err(|e| HotkeyError::Os(format!("Shortcut is already in use ({e})")))?;
-        self.actions.insert(hk.id(), action);
+        self.actions.lock().unwrap().insert(hk.id(), action);
         self.keys.push(hk);
         Ok(())
     }
@@ -90,36 +101,32 @@ impl<A: Clone> HotkeyManager<A> {
         for k in self.keys.drain(..) {
             let _ = self.mgr.unregister(k);
         }
-        self.actions.clear();
+        self.actions.lock().unwrap().clear();
     }
 
-    /// Calls `f` on a background thread for every press. Blocks on the OS event queue, no polling.
-    pub fn spawn_listener(&self, f: impl Fn(A) + Send + 'static)
-    where
-        A: Send + 'static,
-    {
+    /// Calls `f` on a background thread for every press (blocks on the OS queue, no polling).
+    /// Started once; later registrations are picked up automatically.
+    pub fn spawn_listener(&mut self, f: impl Fn(A) + Send + 'static) {
+        if self.listening {
+            return;
+        }
+        self.listening = true;
         let actions = self.actions.clone();
         std::thread::spawn(move || {
             while let Ok(ev) = GlobalHotKeyEvent::receiver().recv() {
                 if ev.state == HotKeyState::Pressed {
-                    if let Some(a) = actions.get(&ev.id) {
-                        f(a.clone());
+                    let a = actions.lock().unwrap().get(&ev.id).cloned();
+                    if let Some(a) = a {
+                        f(a);
                     }
                 }
             }
         });
     }
 
-    /// Non-blocking: next pressed action, if any.
-    pub fn poll(&self) -> Option<A> {
-        while let Ok(ev) = GlobalHotKeyEvent::receiver().try_recv() {
-            if ev.state == HotKeyState::Pressed {
-                if let Some(a) = self.actions.get(&ev.id) {
-                    return Some(a.clone());
-                }
-            }
-        }
-        None
+    #[cfg(test)]
+    fn registered(&self) -> usize {
+        self.actions.lock().unwrap().len()
     }
 }
 
@@ -133,16 +140,20 @@ mod tests {
 
     #[test]
     fn register_conflicting_hotkey_returns_err_and_keeps_first() {
-        let mut m = HotkeyManager::<&str>::new().unwrap();
+        let mut m = HotkeyManager::<&'static str>::new().unwrap();
         m.register(&sc("Ctrl+Alt+Shift+F11"), "first").unwrap();
         assert!(m.register(&sc("Ctrl+Alt+Shift+F11"), "second").is_err());
-        assert_eq!(m.actions.len(), 1);
+        assert_eq!(m.registered(), 1);
+        m.unregister_all();
+        assert_eq!(m.registered(), 0);
+        // freed keys can be registered again
+        m.register(&sc("Ctrl+Alt+Shift+F11"), "again").unwrap();
         m.unregister_all();
     }
 
     #[test]
     fn all_default_keys_map_to_codes() {
-        for s in ["Alt+Space", "Ctrl+Alt+Tab", "Ctrl+Alt+1", "Ctrl+Alt+9", "Ctrl+Alt+Right", "Ctrl+Alt+Left"] {
+        for s in ["Alt+Space", "Ctrl+Alt+O", "Ctrl+Alt+1", "Ctrl+Alt+9", "Ctrl+Alt+Right", "Ctrl+Alt+Left"] {
             assert!(to_hotkey(&sc(s)).is_ok(), "{s}");
         }
     }
