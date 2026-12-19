@@ -276,7 +276,7 @@ impl SettingsView {
     fn visible_ports(&self) -> Vec<PortRow> {
         build_ports(&self.listeners)
             .into_iter()
-            .filter(|p| p.matches(&self.filter) && self.state_filter.map_or(true, |f| f == p.state))
+            .filter(|p| p.matches(&self.filter) && self.state_filter.is_none_or(|f| f == p.state))
             .collect()
     }
 
