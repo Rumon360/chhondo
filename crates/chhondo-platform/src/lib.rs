@@ -21,3 +21,7 @@ pub fn default_backend() -> Result<Box<dyn DesktopBackend>, chhondo_core::Backen
         Err(chhondo_core::BackendError::Unsupported("This operating system"))
     }
 }
+
+pub mod autostart;
+pub mod hotkeys;
+pub mod tray;
