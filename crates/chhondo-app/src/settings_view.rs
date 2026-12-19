@@ -4,7 +4,8 @@ use crate::{
     theme::{c, Theme},
     ui::{hint, icon, kbd},
 };
-use chhondo_core::{display_name, from_key_event, Command, Desktop, ProcessEntry, Service, Settings, Snapshot};
+use chhondo_core::ports::{build as build_ports, counts};
+use chhondo_core::{display_name, from_key_event, Command, Desktop, Listener, PortRow, PortState, Service, Settings, Snapshot};
 use gpui::{
     div, prelude::*, px, Animation, AnimationExt, AnyElement, App, Context, FocusHandle, Focusable, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent,
     ScrollHandle, Window,
@@ -18,7 +19,7 @@ pub trait Host {
     fn pause_shortcuts(&self, cx: &mut App);
     fn resume_shortcuts(&self, cx: &mut App);
     fn service(&self, cx: &App) -> Arc<Service>;
-    fn processes(&self) -> Result<Vec<ProcessEntry>, String>;
+    fn listeners(&self) -> Result<Vec<Listener>, String>;
     fn close_program(&self, pid: u32) -> Result<(), String>;
 }
 
@@ -40,31 +41,33 @@ impl Host for AppHost {
     fn service(&self, cx: &App) -> Arc<Service> {
         crate::app::service(cx)
     }
-    fn processes(&self) -> Result<Vec<ProcessEntry>, String> {
+    fn listeners(&self) -> Result<Vec<Listener>, String> {
         if std::env::var_os("CHHONDO_DEMO").is_some() {
-            return Ok(demo_processes());
+            return Ok(demo_listeners());
         }
-        chhondo_platform::processes::list()
+        chhondo_platform::ports::list()
     }
     fn close_program(&self, pid: u32) -> Result<(), String> {
         if std::env::var_os("CHHONDO_DEMO").is_some() {
             return Ok(());
         }
-        chhondo_platform::processes::kill(pid)
+        chhondo_platform::ports::kill(pid)
     }
 }
 
-/// Pretend programs for screenshots (`CHHONDO_DEMO=1`), so nothing real is shown or closed.
-fn demo_processes() -> Vec<ProcessEntry> {
-    let e = |pid, name: &str, mb: u64, ports: &[u16]| ProcessEntry { pid, name: name.into(), memory: mb * 1024 * 1024, ports: ports.to_vec() };
+/// Pretend listeners for screenshots (`CHHONDO_DEMO=1`), so nothing real is shown or closed.
+fn demo_listeners() -> Vec<Listener> {
+    let e = |port, name: &str, pid| Listener { port, pid, name: name.into(), address: "127.0.0.1".into() };
     vec![
-        e(7712, "chrome.exe", 612, &[]),
-        e(14208, "Code.exe", 480, &[]),
-        e(9876, "node.exe", 214, &[3000]),
-        e(5120, "postgres.exe", 96, &[5432]),
-        e(2210, "Slack.exe", 330, &[]),
-        e(1184, "svchost.exe", 28, &[135]),
-        e(6640, "Spotify.exe", 188, &[]),
+        e(3000, "node.exe", 14208),
+        e(5173, "node.exe", 9876),
+        e(5432, "postgres.exe", 5120),
+        e(8000, "python.exe", 7712),
+        e(8080, "main.exe", 3304),
+        e(27017, "mongod.exe", 4410),
+        e(135, "svchost.exe", 1184),
+        e(9229, "node.exe", 14208),
+        e(44460, "com.docker.backend.exe", 6640),
     ]
 }
 
@@ -78,8 +81,8 @@ enum Row {
     Next,
     Prev,
     Autostart,
-    /// Index into the filtered list of processes.
-    Process(usize),
+    /// Index into the visible list of ports.
+    Port(usize),
 }
 
 enum Mode {
@@ -87,7 +90,7 @@ enum Mode {
     Recording,
     Rename(LineInput),
     ConfirmDelete,
-    /// Typing in the Processes search box.
+    /// Typing in the Ports search box.
     Search(LineInput),
     /// Waiting for Enter to close the selected program.
     ConfirmClose,
@@ -98,17 +101,17 @@ enum Tab {
     Desktops,
     Shortcuts,
     General,
-    Processes,
+    Ports,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Desktops, Tab::Shortcuts, Tab::General, Tab::Processes];
+    const ALL: [Tab; 4] = [Tab::Desktops, Tab::Shortcuts, Tab::General, Tab::Ports];
     fn title(self) -> &'static str {
         match self {
             Tab::Desktops => "Desktops",
             Tab::Shortcuts => "Shortcuts",
             Tab::General => "General",
-            Tab::Processes => "Processes",
+            Tab::Ports => "Ports",
         }
     }
     fn help(self) -> &'static str {
@@ -116,7 +119,7 @@ impl Tab {
             Tab::Desktops => "Select a desktop and press Enter to give it a shortcut. Drag a row to rearrange.",
             Tab::Shortcuts => "These work anywhere, even when this window is closed.",
             Tab::General => "Changes save automatically.",
-            Tab::Processes => "Everything running on this PC. Select a program and press Delete to close it.",
+            Tab::Ports => "",
         }
     }
     fn next(self, by: isize) -> Tab {
@@ -170,7 +173,8 @@ pub struct SettingsView {
     settings: Settings,
     snap: Snapshot,
     tab: Tab,
-    processes: Vec<ProcessEntry>,
+    listeners: Vec<Listener>,
+    state_filter: Option<PortState>,
     filter: String,
     selected: usize,
     mode: Mode,
@@ -199,7 +203,7 @@ pub fn create(page: Option<&str>, window: &mut Window, cx: &mut Context<Settings
     match page {
         Some("shortcuts") => view.set_tab(Tab::Shortcuts),
         Some("general") => view.set_tab(Tab::General),
-        Some("processes") => view.set_tab(Tab::Processes),
+        Some("ports") => view.set_tab(Tab::Ports),
         _ => {}
     }
     view
@@ -218,13 +222,13 @@ impl SettingsView {
                 cx.notify();
             })
             .detach();
-            // Keep the Processes tab current while it is showing.
+            // Keep the Ports tab current while it is showing.
             cx.spawn(async move |this, cx| loop {
                 cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
                 if this
                     .update(cx, |t, cx| {
-                        if t.tab == Tab::Processes && matches!(t.mode, Mode::Browse) {
-                            t.refresh_processes();
+                        if t.tab == Tab::Ports && matches!(t.mode, Mode::Browse) {
+                            t.refresh_ports();
                             cx.notify();
                         }
                     })
@@ -235,7 +239,7 @@ impl SettingsView {
             })
             .detach();
         }
-        Self { host, service, settings, snap, tab: Tab::Desktops, processes: vec![], filter: String::new(), selected: 0, mode: Mode::Browse, message: None, focus, scroll: ScrollHandle::new() }
+        Self { host, service, settings, snap, tab: Tab::Desktops, listeners: vec![], state_filter: None, filter: String::new(), selected: 0, mode: Mode::Browse, message: None, focus, scroll: ScrollHandle::new() }
     }
 
     fn set_tab(&mut self, tab: Tab) {
@@ -243,23 +247,24 @@ impl SettingsView {
         self.selected = 0;
         self.mode = Mode::Browse;
         self.message = None;
-        if tab == Tab::Processes {
-            self.refresh_processes();
+        if tab == Tab::Ports {
+            self.refresh_ports();
+            self.selected = 0; // refresh keeps the old selection; a new tab starts at the top
         }
     }
 
-    /// Re-read the list, keeping the same program selected if it is still there.
-    fn refresh_processes(&mut self) {
+    /// Re-read the ports, keeping the same port selected if it is still listed.
+    fn refresh_ports(&mut self) {
         let keep = match self.selected_row() {
-            Row::Process(i) => self.visible_processes().get(i).map(|p| p.pid),
+            Row::Port(i) => self.visible_ports().get(i).map(|p| p.port),
             _ => None,
         };
-        match self.host.processes() {
-            Ok(v) => self.processes = v,
+        match self.host.listeners() {
+            Ok(v) => self.listeners = v,
             Err(m) => self.message = Some(m),
         }
         if let Some(k) = keep {
-            if let Some(i) = self.visible_processes().iter().position(|p| p.pid == k) {
+            if let Some(i) = self.visible_ports().iter().position(|p| p.port == k) {
                 self.selected = i;
             }
         }
@@ -267,8 +272,17 @@ impl SettingsView {
         self.selected = self.selected.min(n.saturating_sub(1));
     }
 
-    fn visible_processes(&self) -> Vec<&ProcessEntry> {
-        self.processes.iter().filter(|p| p.matches(&self.filter)).collect()
+    /// Every port that passes the search box and the Free / In use / System filter.
+    fn visible_ports(&self) -> Vec<PortRow> {
+        build_ports(&self.listeners)
+            .into_iter()
+            .filter(|p| p.matches(&self.filter) && self.state_filter.map_or(true, |f| f == p.state))
+            .collect()
+    }
+
+    fn toggle_state_filter(&mut self, f: PortState) {
+        self.state_filter = if self.state_filter == Some(f) { None } else { Some(f) };
+        self.selected = 0;
     }
 
     fn reload(&mut self) {
@@ -290,7 +304,7 @@ impl SettingsView {
             }
             Tab::Shortcuts => vec![Row::Palette, Row::Overview, Row::Next, Row::Prev],
             Tab::General => vec![Row::Autostart],
-            Tab::Processes => (0..self.visible_processes().len()).map(Row::Process).collect(),
+            Tab::Ports => (0..self.visible_ports().len()).map(Row::Port).collect(),
         }
     }
 
@@ -418,8 +432,8 @@ impl SettingsView {
             }
             Mode::ConfirmClose => {
                 if key == "enter" {
-                    if let Row::Process(i) = row {
-                        let pid = self.visible_processes().get(i).map(|p| p.pid);
+                    if let Row::Port(i) = row {
+                        let pid = self.visible_ports().get(i).and_then(|p| p.process.as_ref().map(|(_, pid)| *pid));
                         if let Some(pid) = pid {
                             if let Err(m) = self.host.close_program(pid) {
                                 self.message = Some(m);
@@ -428,7 +442,7 @@ impl SettingsView {
                     }
                 }
                 self.mode = Mode::Browse;
-                self.refresh_processes();
+                self.refresh_ports();
             }
             Mode::Browse => {
                 let n = self.rows().len().max(1);
@@ -443,13 +457,16 @@ impl SettingsView {
                     "1" => self.set_tab(Tab::Desktops),
                     "2" => self.set_tab(Tab::Shortcuts),
                     "3" => self.set_tab(Tab::General),
-                    "4" => self.set_tab(Tab::Processes),
+                    "4" => self.set_tab(Tab::Ports),
                     "enter" | "space" => self.act_primary(cx),
                     "backspace" => self.act_clear(cx),
-                    "r" if self.tab == Tab::Processes => {
-                        self.refresh_processes();
+                    "r" if self.tab == Tab::Ports => {
+                        self.refresh_ports();
                     }
-                    "/" if self.tab == Tab::Processes => self.mode = Mode::Search(LineInput::with_text(&self.filter)),
+                    "f" if self.tab == Tab::Ports => self.toggle_state_filter(PortState::Free),
+                    "u" if self.tab == Tab::Ports => self.toggle_state_filter(PortState::InUse),
+                    "s" if self.tab == Tab::Ports => self.toggle_state_filter(PortState::System),
+                    "/" if self.tab == Tab::Ports => self.mode = Mode::Search(LineInput::with_text(&self.filter)),
                     "r" => self.act_rename(),
                     "n" => self.act_new(),
                     "delete" => self.act_delete(),
@@ -465,7 +482,7 @@ impl SettingsView {
     fn act_primary(&mut self, cx: &mut Context<Self>) {
         match self.selected_row() {
             Row::Autostart if self.tab != Tab::General => {}
-            Row::Process(_) => {}
+            Row::Port(_) => {}
             Row::Autostart => {
                 let mut next = self.settings.clone();
                 next.autostart = !next.autostart;
@@ -548,10 +565,11 @@ impl SettingsView {
     }
 
     fn act_delete(&mut self) {
-        if let Row::Process(i) = self.selected_row() {
-            match self.visible_processes().get(i) {
-                Some(p) if p.is_system() => self.message = Some("Windows needs this program. It can't be closed from here.".into()),
-                Some(_) => self.mode = Mode::ConfirmClose,
+        if let Row::Port(i) = self.selected_row() {
+            match self.visible_ports().get(i).map(|p| p.state) {
+                Some(PortState::System) => self.message = Some("Windows needs this program. It can't be closed from here.".into()),
+                Some(PortState::InUse) => self.mode = Mode::ConfirmClose,
+                Some(PortState::Free) => self.message = Some("Nothing is using this port".into()),
                 None => {}
             }
             return;
@@ -723,28 +741,53 @@ impl SettingsView {
                     )
                     .into_any_element()
             }
-            Row::Process(pi) => {
-                let Some(p) = self.visible_processes().get(*pi).map(|p| (*p).clone()) else { return base.into_any_element() };
-                let action: AnyElement = if sel && matches!(self.mode, Mode::Browse) && !p.is_system() {
+            Row::Port(pi) => {
+                let Some(p) = self.visible_ports().get(*pi).cloned() else { return base.into_any_element() };
+                let color = Self::state_color(p.state);
+                let action: AnyElement = if sel && matches!(self.mode, Mode::Browse) && p.state == PortState::InUse {
                     Self::icon_button("act-close", i, "x", cx, |t| t.act_delete())
                 } else {
                     div().size(px(28.)).flex_none().into_any_element()
                 };
-                let caption = |t: String| div().flex_none().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child(t);
-                let ports = p.ports.iter().take(3).map(|n| format!(":{n}")).collect::<Vec<_>>().join(" ");
-                base.child(div().flex_1().min_w_0().truncate().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::TEXT)).child(p.name.clone()))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .gap(px(12.))
-                            .child(div().flex_none().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::ACCENT)).child(ports))
-                            .child(div().w(px(56.)).flex_none().flex().justify_end().child(caption(if p.is_system() { "System".into() } else { format!("{}", p.pid) })))
-                            .child(div().w(px(60.)).flex_none().flex().justify_end().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_MUTED)).child(p.memory_label()))
-                            .child(action),
-                    )
-                    .into_any_element()
+                let (name, pid) = match &p.process {
+                    Some((n, pid)) => (n.clone(), pid.to_string()),
+                    None => (String::new(), String::new()),
+                };
+                base.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .child(div().size(px(8.)).flex_none().rounded_full().bg(c(color)))
+                        .child(div().w(px(52.)).flex_none().text_size(px(Theme::FONT_BODY)).font_weight(FontWeight::MEDIUM).text_color(c(Theme::TEXT)).child(p.port.to_string()))
+                        .child(div().w(px(110.)).flex_none().truncate().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::TEXT_MUTED)).child(p.label.clone()))
+                        .child(div().flex_1().min_w_0().truncate().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::TEXT)).child(name))
+                        .child(div().flex_none().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child(pid)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .w(px(52.))
+                                .h(px(22.))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(c(Theme::CHIP))
+                                .text_size(px(Theme::FONT_LABEL))
+                                .text_color(c(color))
+                                .child(p.state.label()),
+                        )
+                        .child(action),
+                )
+                .into_any_element()
             }
             Row::Autostart => base
                 .child(label("Start on login".to_string()))
@@ -836,6 +879,55 @@ impl SettingsView {
             .into_any_element()
     }
 
+    fn state_color(s: PortState) -> u32 {
+        match s {
+            PortState::Free => Theme::FREE,
+            PortState::InUse => Theme::BUSY,
+            PortState::System => Theme::SYSTEM,
+        }
+    }
+
+    /// Free / In use / System: how many ports are in each state. Click one (or press F, U, S) to show only those.
+    fn state_chips(&self, cx: &mut Context<Self>) -> AnyElement {
+        let n = counts(&build_ports(&self.listeners));
+        let chip = |id: &'static str, state: PortState, count: usize, cx: &mut Context<Self>| {
+            let on = self.state_filter == Some(state);
+            div()
+                .id(id)
+                .cursor_pointer()
+                .h(px(28.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(Theme::RADIUS_ROW))
+                .text_size(px(Theme::FONT_CAPTION))
+                .text_color(c(if on { Theme::TEXT } else { Theme::TEXT_MUTED }))
+                .bg(c(if on { Theme::SURFACE_SELECTED } else { Theme::BG }))
+                .hover(|s| s.bg(c(Theme::SURFACE_SELECTED)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        if matches!(this.mode, Mode::Browse) {
+                            this.toggle_state_filter(state);
+                            cx.notify();
+                        }
+                    }),
+                )
+                .child(div().size(px(7.)).rounded_full().bg(c(Self::state_color(state))))
+                .child(format!("{} {}", state.label(), count))
+        };
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(chip("chip-free", PortState::Free, n.free, cx))
+            .child(chip("chip-busy", PortState::InUse, n.in_use, cx))
+            .child(chip("chip-system", PortState::System, n.system, cx))
+            .into_any_element()
+    }
+
     /// The Ports tab's top line: a search field. Click it or press / to type.
     fn search_box(&self, cx: &mut Context<Self>) -> AnyElement {
         let typing = match &self.mode {
@@ -851,11 +943,10 @@ impl SettingsView {
                 .child(div().w(px(1.5)).h(px(16.)).bg(c(Theme::ACCENT)))
                 .child(input.after_cursor().to_string())
                 .into_any_element(),
-            None if self.filter.is_empty() => div().text_color(c(Theme::TEXT_SUBTLE)).child("Search by name, PID or port").into_any_element(),
+            None if self.filter.is_empty() => div().text_color(c(Theme::TEXT_SUBTLE)).child("Search by port or program").into_any_element(),
             None => div().text_color(c(Theme::TEXT)).child(self.filter.clone()).into_any_element(),
         };
-        let count = self.visible_processes().len();
-        div()
+                div()
             .id("port-search")
             .flex_none()
             .h(px(36.))
@@ -879,7 +970,6 @@ impl SettingsView {
             )
             .child(icon("search", 15., Theme::TEXT_MUTED))
             .child(div().flex_1().min_w_0().child(content))
-            .child(div().flex_none().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child(if count == 1 { "1 program".to_string() } else { format!("{count} programs") }))
             .into_any_element()
     }
 
@@ -893,8 +983,8 @@ impl SettingsView {
             Mode::Search(_) => bar.child(div().flex_1()).child(hint("↵", "Done")).child(hint("esc", "Clear")),
             Mode::ConfirmClose => bar
                 .child(div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child(match self.selected_row() {
-                    Row::Process(i) => match self.visible_processes().get(i) {
-                        Some(p) => format!("Close {}? It stops right away and unsaved work is lost.", p.name),
+                    Row::Port(i) => match self.visible_ports().get(i) {
+                        Some(p) => format!("Close {}? It stops right away and unsaved work is lost.", p.process.as_ref().map(|(n, _)| n.as_str()).unwrap_or("this program")),
                         None => "Close this program?".to_string(),
                     },
                     _ => String::new(),
@@ -914,11 +1004,11 @@ impl SettingsView {
                 .child(div().flex_1())
                 .child(hint("↵", "Delete"))
                 .child(hint("esc", "Cancel")),
-            Mode::Browse if self.tab == Tab::Processes => bar
-                .child(Self::button("b-refresh", "refresh-cw", "Refresh", cx, |t, _| t.refresh_processes()))
+            Mode::Browse if self.tab == Tab::Ports => bar
+                .child(Self::button("b-refresh", "refresh-cw", "Refresh", cx, |t, _| t.refresh_ports()))
                 .child(div().flex_1())
                 .child(hint("/", "Search"))
-                .child(hint("del", "Close program"))
+                .child(hint("del", "Close"))
                 .child(hint("esc", "Close window")),
             Mode::Browse => match self.selected_row() {
                 Row::Desktop(_) => bar
@@ -968,7 +1058,7 @@ impl gpui::Render for SettingsView {
         let rows = self.rows();
         let mut children: Vec<AnyElement> = vec![];
         let mut selected_child = 0;
-        if self.tab != Tab::Processes {
+        if self.tab != Tab::Ports {
             children.push(
                 div()
                     .flex_none()
@@ -1001,7 +1091,7 @@ impl gpui::Render for SettingsView {
                     .into_any_element(),
             );
         }
-        if self.tab == Tab::Processes && rows.is_empty() {
+        if self.tab == Tab::Ports && rows.is_empty() {
             children.push(
                 div()
                     .flex_none()
@@ -1009,7 +1099,7 @@ impl gpui::Render for SettingsView {
                     .pt(px(24.))
                     .text_size(px(Theme::FONT_CAPTION))
                     .text_color(c(Theme::TEXT_SUBTLE))
-                    .child(if self.filter.is_empty() { "No programs found." } else { "No program matches your search." })
+                    .child("No ports match.")
                     .into_any_element(),
             );
         }
@@ -1045,7 +1135,7 @@ impl gpui::Render for SettingsView {
                         Tab::Desktops => "monitor",
                         Tab::Shortcuts => "keyboard",
                         Tab::General => "sliders",
-                        Tab::Processes => "network",
+                        Tab::Ports => "network",
                     },
                     15.,
                     if active { Theme::TEXT } else { Theme::TEXT_MUTED },
@@ -1075,14 +1165,16 @@ impl gpui::Render for SettingsView {
                     .child(tabs)
 
             )
-            .children((self.tab == Tab::Processes).then(|| div().flex_none().px(px(Theme::INSET)).pt(px(16.)).child(self.search_box(cx))))
+            .children((self.tab == Tab::Ports).then(|| {
+                div().flex_none().px(px(Theme::INSET)).pt(px(16.)).flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(self.search_box(cx))).child(self.state_chips(cx))
+            }))
             .child(
                 div()
                     .id("settings-list")
                     .flex_1()
                     .min_h_0()
                     .px(px(Theme::INSET))
-                    .pt(px(if self.tab == Tab::Processes { 8. } else { 16. }))
+                    .pt(px(if self.tab == Tab::Ports { 8. } else { 16. }))
                     .pb(px(Theme::INSET))
                     .gap(px(2.))
                     .overflow_y_scroll()
@@ -1108,7 +1200,7 @@ mod tests {
         fail_with: RefCell<Option<String>>,
         service: Arc<Service>,
         fake: Arc<FakeBackend>,
-        processes: RefCell<Vec<ProcessEntry>>,
+        listeners: RefCell<Vec<Listener>>,
         closed: RefCell<Vec<u32>>,
     }
     impl FakeHost {
@@ -1122,7 +1214,7 @@ mod tests {
                 fail_with: RefCell::default(),
                 service: Arc::new(Service::new(fake.clone(), dir)),
                 fake,
-                processes: RefCell::default(),
+                listeners: RefCell::default(),
                 closed: RefCell::default(),
             })
         }
@@ -1150,68 +1242,90 @@ mod tests {
         fn service(&self, _: &App) -> Arc<Service> {
             self.service.clone()
         }
-        fn processes(&self) -> Result<Vec<ProcessEntry>, String> {
-            Ok(self.processes.borrow().clone())
+        fn listeners(&self) -> Result<Vec<Listener>, String> {
+            Ok(self.listeners.borrow().clone())
         }
         fn close_program(&self, pid: u32) -> Result<(), String> {
             self.closed.borrow_mut().push(pid);
-            self.processes.borrow_mut().retain(|p| p.pid != pid);
+            self.listeners.borrow_mut().retain(|p| p.pid != pid);
             Ok(())
         }
     }
 
-    fn entry(name: &str, pid: u32, ports: &[u16]) -> ProcessEntry {
-        ProcessEntry { pid, name: name.into(), memory: 100 * 1024 * 1024, ports: ports.to_vec() }
+    fn listener(port: u16, name: &str, pid: u32) -> Listener {
+        Listener { port, pid, name: name.into(), address: "127.0.0.1".into() }
     }
 
-    fn process_host(tag: &str) -> Rc<FakeHost> {
+    fn port_host(tag: &str) -> Rc<FakeHost> {
         let host = FakeHost::new(tag, 2);
-        *host.processes.borrow_mut() = vec![entry("svchost.exe", 900, &[135]), entry("node.exe", 4242, &[3000]), entry("postgres.exe", 777, &[5432])];
+        *host.listeners.borrow_mut() = vec![listener(135, "svchost.exe", 900), listener(3000, "node.exe", 4242), listener(5432, "postgres.exe", 777)];
         host
     }
 
     #[gpui::test]
-    fn processes_tab_lists_programs_and_search_filters_them(cx: &mut TestAppContext) {
-        let host = process_host("proclist");
+    fn ports_tab_shows_common_ports_free_or_busy_and_search_filters(cx: &mut TestAppContext) {
+        let host = port_host("portlist");
         let h = host.clone();
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
         cx.simulate_keystrokes("4");
-        v.read_with(cx, |v, _| assert_eq!((v.tab, v.rows().len()), (Tab::Processes, 3)));
+        let common = chhondo_core::ports::COMMON.len();
+        v.read_with(cx, |v, _| assert_eq!((v.tab, v.rows().len()), (Tab::Ports, common + 1)));
         cx.simulate_keystrokes("/");
         cx.simulate_input("node");
         v.read_with(cx, |v, _| assert_eq!(v.rows().len(), 1));
         cx.simulate_keystrokes("escape");
-        v.read_with(cx, |v, _| assert_eq!((v.rows().len(), v.filter.is_empty()), (3, true)));
+        v.read_with(cx, |v, _| assert_eq!((v.rows().len(), v.filter.is_empty()), (common + 1, true)));
+    }
+
+    #[gpui::test]
+    fn opening_the_ports_tab_selects_the_first_row(cx: &mut TestAppContext) {
+        let host = port_host("portfirst");
+        let h = host.clone();
+        let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("4");
+        v.read_with(cx, |v, _| assert_eq!(v.selected, 0));
+    }
+
+    #[gpui::test]
+    fn state_filter_keys_show_only_busy_ports(cx: &mut TestAppContext) {
+        let host = port_host("portstate");
+        let h = host.clone();
+        let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("4 u");
+        v.read_with(cx, |v, _| assert_eq!(v.rows().len(), 2, "node and postgres"));
+        cx.simulate_keystrokes("u");
+        v.read_with(cx, |v, _| assert!(v.rows().len() > 2, "pressing again clears it"));
     }
 
     #[gpui::test]
     fn closing_a_program_needs_enter_to_confirm(cx: &mut TestAppContext) {
-        let host = process_host("prockill");
+        let host = port_host("portkill");
         let h = host.clone();
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("4 down delete"); // node.exe
+        cx.simulate_keystrokes("4 u delete"); // node.exe on 3000
         assert!(host.closed.borrow().is_empty(), "nothing happens before confirming");
         cx.simulate_keystrokes("escape");
         assert!(host.closed.borrow().is_empty());
         cx.simulate_keystrokes("delete enter");
         assert_eq!(*host.closed.borrow(), vec![4242]);
-        v.read_with(cx, |v, _| assert_eq!(v.rows().len(), 2, "list refreshes"));
+        v.read_with(cx, |v, _| assert_eq!(v.listeners.len(), 2, "list refreshes"));
     }
 
     #[gpui::test]
-    fn system_programs_cannot_be_closed(cx: &mut TestAppContext) {
-        let host = process_host("procsys");
+    fn system_programs_and_free_ports_cannot_be_closed(cx: &mut TestAppContext) {
+        let host = port_host("portsys");
         let h = host.clone();
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("4 delete"); // svchost.exe is first
+        cx.simulate_keystrokes("4 s delete"); // svchost.exe is the only System port
         v.read_with(cx, |v, _| assert!(matches!(v.mode, Mode::Browse) && v.message.is_some()));
-        cx.simulate_keystrokes("enter");
+        cx.simulate_keystrokes("enter s f delete"); // a free port
+        v.read_with(cx, |v, _| assert!(matches!(v.mode, Mode::Browse)));
         assert!(host.closed.borrow().is_empty());
     }
 
     #[gpui::test]
-    fn enter_on_an_empty_processes_list_does_not_toggle_start_on_login(cx: &mut TestAppContext) {
-        let host = FakeHost::new("procempty", 2);
+    fn enter_on_a_port_does_not_toggle_start_on_login(cx: &mut TestAppContext) {
+        let host = FakeHost::new("portenter", 2);
         let h = host.clone();
         let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
         cx.simulate_keystrokes("4 enter");
@@ -1398,7 +1512,7 @@ mod tests {
         cx.simulate_keystrokes("right left left");
         v.read_with(cx, |v, _| assert_eq!(v.tab, Tab::Desktops));
         cx.simulate_keystrokes("left");
-        v.read_with(cx, |v, _| assert_eq!(v.tab, Tab::Processes, "wraps around"));
+        v.read_with(cx, |v, _| assert_eq!(v.tab, Tab::Ports, "wraps around"));
     }
 
     #[gpui::test]

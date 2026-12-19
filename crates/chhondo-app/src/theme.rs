@@ -18,6 +18,10 @@ impl Theme {
     // Colors
     pub const ACCENT: u32 = 0x9B8CFF;
     pub const DANGER: u32 = 0xFF7A85;
+    // Port states.
+    pub const FREE: u32 = 0x4ADE80;
+    pub const BUSY: u32 = 0xFBBF24;
+    pub const SYSTEM: u32 = 0x60A5FA;
 
     // Type scale (px): role → size. Weights ≥ 400 throughout.
     pub const FONT_INPUT: f32 = 16.0;
@@ -80,6 +84,9 @@ mod tests {
             ("TEXT_SUBTLE", Theme::TEXT_SUBTLE),
             ("ACCENT", Theme::ACCENT),
             ("DANGER", Theme::DANGER),
+            ("FREE", Theme::FREE),
+            ("BUSY", Theme::BUSY),
+            ("SYSTEM", Theme::SYSTEM),
         ];
         for bg in backgrounds {
             for (name, fg) in foregrounds {

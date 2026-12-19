@@ -24,14 +24,14 @@ Windows may warn that the app is from an unknown publisher, because the file isn
 
 Press those keys from any app to jump to that desktop. To remove a shortcut, select the desktop and press **Backspace**.
 
-## Close a program
+## See what's using a port
 
-Open the **Processes** tab to see every program running on your PC, how much memory each uses, and the port it listens on, if any.
+Open the **Ports** tab to check whether a dev server is running. It lists the busy ports first, with the program and PID on each, then the common ones that are free: React, Next.js, Vite, Django, Go, PostgreSQL, MongoDB and more.
 
-![The Processes tab, listing programs with their memory use](docs/screenshots/processes.png)
+![The Ports tab, listing busy and free ports with the program on each](docs/screenshots/ports.png)
 
-1. Select the program. Press **/** to search by name, PID or port.
-2. Press **Delete**.
+1. Select a port. Press **/** to search by port or program. Press **F**, **U** or **S** to show only Free, In use or System ports.
+2. Press **Delete** to close the program using it.
 3. Press **Enter** to confirm.
 
 The program closes right away, so unsaved work in it is lost. Windows' own programs can't be closed from here.

@@ -243,7 +243,7 @@ pub fn start(cx: &mut App) {
         "settings" => open_settings(cx),
         "shortcuts" => open_settings_on(Some("shortcuts"), cx),
         "general" => open_settings_on(Some("general"), cx),
-        "processes" => open_settings_on(Some("processes"), cx),
+        "ports" => open_settings_on(Some("ports"), cx),
         "none" => {}
         _ => toggle_palette(cx),
     }

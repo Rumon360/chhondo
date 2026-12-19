@@ -104,7 +104,7 @@ pub fn runtime(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Every common port (free or busy), then every other busy port, each group lowest port first.
+/// Every busy port first (what you came to look for), then the free common ports; lowest port first within each.
 pub fn build(listeners: &[Listener]) -> Vec<PortRow> {
     let holder = |port: u16| listeners.iter().filter(|l| l.port == port).min_by_key(|l| l.pid);
     let state_of = |l: &Listener| if is_system(&l.name, l.pid) { PortState::System } else { PortState::InUse };
@@ -133,6 +133,7 @@ pub fn build(listeners: &[Listener]) -> Vec<PortRow> {
         }
     }
     rows.extend(others);
+    rows.sort_by_key(|r| (r.state == PortState::Free, r.port));
     rows
 }
 
@@ -179,12 +180,12 @@ mod tests {
     }
 
     #[test]
-    fn other_busy_ports_follow_the_common_ones_and_get_a_kind() {
-        let rows = build(&[l(9999, "python.exe", 7), l(4001, "mystery.exe", 8)]);
-        let others: Vec<_> = rows.iter().filter(|r| !r.common).collect();
-        assert_eq!(others.iter().map(|r| r.port).collect::<Vec<_>>(), vec![4001, 9999]);
-        assert_eq!((others[0].label.as_str(), others[1].label.as_str()), ("", "Python"));
-        assert!(!rows[..COMMON.len()].iter().any(|r| !r.common), "common ports come first");
+    fn busy_ports_come_first_including_uncommon_ones_with_a_kind() {
+        let rows = build(&[l(9999, "python.exe", 7), l(4001, "mystery.exe", 8), l(3000, "node.exe", 9)]);
+        assert_eq!(rows.iter().take(3).map(|r| r.port).collect::<Vec<_>>(), vec![3000, 4001, 9999]);
+        assert!(rows[3..].iter().all(|r| r.state == PortState::Free && r.common));
+        let kind = |port| rows.iter().find(|r| r.port == port).unwrap().label.clone();
+        assert_eq!((kind(4001).as_str(), kind(9999).as_str()), ("", "Python"));
     }
 
     #[test]
