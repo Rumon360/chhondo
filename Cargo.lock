@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "chhondo-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-channel",
  "chhondo-core",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "chhondo-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "directories",
  "nucleo-matcher",
@@ -761,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "chhondo-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "auto-launch",
  "chhondo-core",
