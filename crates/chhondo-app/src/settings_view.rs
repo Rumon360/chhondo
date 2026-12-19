@@ -6,7 +6,8 @@ use crate::{
 };
 use chhondo_core::{display_name, from_key_event, Command, Desktop, Service, Settings, Snapshot};
 use gpui::{
-    div, prelude::*, px, AnyElement, App, Context, FocusHandle, Focusable, FontWeight, KeyDownEvent, ScrollHandle, Window,
+    div, prelude::*, px, AnyElement, App, Context, FocusHandle, Focusable, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent,
+    ScrollHandle, Window,
 };
 use std::{rc::Rc, sync::Arc};
 
@@ -58,11 +59,41 @@ enum Mode {
     ConfirmDelete,
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tab {
+    Desktops,
+    Shortcuts,
+    General,
+}
+
+impl Tab {
+    const ALL: [Tab; 3] = [Tab::Desktops, Tab::Shortcuts, Tab::General];
+    fn title(self) -> &'static str {
+        match self {
+            Tab::Desktops => "Desktops",
+            Tab::Shortcuts => "Shortcuts",
+            Tab::General => "General",
+        }
+    }
+    fn help(self) -> &'static str {
+        match self {
+            Tab::Desktops => "Give each desktop its own key. Select a desktop, press Enter, then press the keys you want. From then on that combination jumps straight to it, from anywhere.",
+            Tab::Shortcuts => "Keys that work everywhere, even while Chhondo sits in the tray. Select one, press Enter, then press the new keys.",
+            Tab::General => "Everything saves the moment you change it.",
+        }
+    }
+    fn next(self, by: isize) -> Tab {
+        let i = Tab::ALL.iter().position(|t| *t == self).unwrap_or(0) as isize;
+        Tab::ALL[(i + by).rem_euclid(3) as usize]
+    }
+}
+
 pub struct SettingsView {
     host: Rc<dyn Host>,
     service: Arc<Service>,
     settings: Settings,
     snap: Snapshot,
+    tab: Tab,
     selected: usize,
     mode: Mode,
     message: Option<String>,
@@ -90,7 +121,14 @@ impl SettingsView {
             })
             .detach();
         }
-        Self { host, service, settings, snap, selected: 0, mode: Mode::Browse, message: None, focus, scroll: ScrollHandle::new() }
+        Self { host, service, settings, snap, tab: Tab::Desktops, selected: 0, mode: Mode::Browse, message: None, focus, scroll: ScrollHandle::new() }
+    }
+
+    fn set_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.selected = 0;
+        self.mode = Mode::Browse;
+        self.message = None;
     }
 
     fn reload(&mut self) {
@@ -102,12 +140,17 @@ impl SettingsView {
     }
 
     fn rows(&self) -> Vec<Row> {
-        let mut v: Vec<Row> = (0..self.snap.desktops.len()).map(Row::Desktop).collect();
-        for (id, _) in self.settings.orphaned_keys(&self.snap.desktops) {
-            v.push(Row::Orphan(id));
+        match self.tab {
+            Tab::Desktops => {
+                let mut v: Vec<Row> = (0..self.snap.desktops.len()).map(Row::Desktop).collect();
+                for (id, _) in self.settings.orphaned_keys(&self.snap.desktops) {
+                    v.push(Row::Orphan(id));
+                }
+                v
+            }
+            Tab::Shortcuts => vec![Row::Palette, Row::Overview, Row::Next, Row::Prev],
+            Tab::General => vec![Row::Autostart],
         }
-        v.extend([Row::Palette, Row::Overview, Row::Next, Row::Prev, Row::Autostart]);
-        v
     }
 
     fn selected_row(&self) -> Row {
@@ -208,76 +251,94 @@ impl SettingsView {
                 self.reload();
             }
             Mode::Browse => {
-                let n = self.rows().len();
+                let n = self.rows().len().max(1);
                 match key {
                     "escape" => window.remove_window(),
                     "down" => self.selected = (self.selected + 1) % n,
                     "up" => self.selected = (self.selected + n - 1) % n,
-                    "enter" | "space" => match row {
-                        Row::Autostart => {
-                            let mut next = self.settings.clone();
-                            next.autostart = !next.autostart;
-                            self.apply(cx, next);
-                        }
-                        Row::Orphan(_) => {}
-                        _ => {
-                            self.mode = Mode::Recording;
-                            self.host.pause_shortcuts(cx);
-                        }
-                    },
-                    // Clear a desktop's custom key (it falls back to Ctrl+Alt+N), or drop a leftover key.
-                    "backspace" => match row {
-                        Row::Desktop(i) => {
-                            if let Some(id) = self.desktop(i).map(|d| d.id.0.clone()) {
-                                let mut next = self.settings.clone();
-                                if next.desktop_keys.remove(&id).is_some() {
-                                    self.apply(cx, next);
-                                }
-                            }
-                        }
-                        Row::Orphan(id) => {
-                            let mut next = self.settings.clone();
-                            next.desktop_keys.remove(&id);
-                            self.apply(cx, next);
-                        }
-                        _ => {}
-                    },
-                    "r" => {
-                        if let Row::Desktop(i) = row {
-                            let name = self.desktop(i).map(|d| d.name.clone()).unwrap_or_default();
-                            self.mode = Mode::Rename(LineInput::with_text(&name));
-                        }
-                    }
-                    "n" => {
-                        if self.service.capabilities().can_create {
-                            match self.service.backend().create() {
-                                Ok(_) => {
-                                    self.reload();
-                                    self.selected = self.snap.desktops.len().saturating_sub(1);
-                                }
-                                Err(e) => self.message = Some(e.to_string()),
-                            }
-                        } else {
-                            self.message = Some("This system can't create desktops from here".into());
-                        }
-                    }
-                    "delete" => {
-                        if let Row::Desktop(_) = row {
-                            if !self.service.capabilities().can_remove {
-                                self.message = Some("This system can't delete desktops from here".into());
-                            } else if self.snap.desktops.len() <= 1 {
-                                self.message = Some("Can't delete the only desktop".into());
-                            } else {
-                                self.mode = Mode::ConfirmDelete;
-                            }
-                        }
-                    }
+                    "tab" | "right" => self.set_tab(self.tab.next(if k.modifiers.shift { -1 } else { 1 })),
+                    "left" => self.set_tab(self.tab.next(-1)),
+                    "1" => self.set_tab(Tab::Desktops),
+                    "2" => self.set_tab(Tab::Shortcuts),
+                    "3" => self.set_tab(Tab::General),
+                    "enter" | "space" => self.act_primary(cx),
+                    "backspace" => self.act_clear(cx),
+                    "r" => self.act_rename(),
+                    "n" => self.act_new(),
+                    "delete" => self.act_delete(),
                     _ => {}
                 }
             }
         }
         cx.notify();
         cx.stop_propagation();
+    }
+
+    /// Enter / click: record a new key, or toggle the setting on the row.
+    fn act_primary(&mut self, cx: &mut Context<Self>) {
+        match self.selected_row() {
+            Row::Autostart => {
+                let mut next = self.settings.clone();
+                next.autostart = !next.autostart;
+                self.apply(cx, next);
+            }
+            Row::Orphan(_) => {}
+            _ => {
+                self.mode = Mode::Recording;
+                self.host.pause_shortcuts(cx);
+            }
+        }
+    }
+
+    /// Clear a desktop's custom key (it falls back to Ctrl+Alt+N), or drop a leftover key.
+    fn act_clear(&mut self, cx: &mut Context<Self>) {
+        let id = match self.selected_row() {
+            Row::Desktop(i) => self.desktop(i).map(|d| d.id.0.clone()),
+            Row::Orphan(id) => Some(id),
+            _ => None,
+        };
+        if let Some(id) = id {
+            let mut next = self.settings.clone();
+            if next.desktop_keys.remove(&id).is_some() {
+                self.apply(cx, next);
+            }
+        }
+    }
+
+    fn act_rename(&mut self) {
+        if let Row::Desktop(i) = self.selected_row() {
+            let name = self.desktop(i).map(|d| d.name.clone()).unwrap_or_default();
+            self.mode = Mode::Rename(LineInput::with_text(&name));
+        }
+    }
+
+    fn act_new(&mut self) {
+        if self.tab != Tab::Desktops {
+            return;
+        }
+        if self.service.capabilities().can_create {
+            match self.service.backend().create() {
+                Ok(_) => {
+                    self.reload();
+                    self.selected = self.snap.desktops.len().saturating_sub(1);
+                }
+                Err(e) => self.message = Some(e.to_string()),
+            }
+        } else {
+            self.message = Some("This system can't create desktops from here".into());
+        }
+    }
+
+    fn act_delete(&mut self) {
+        if let Row::Desktop(_) = self.selected_row() {
+            if !self.service.capabilities().can_remove {
+                self.message = Some("This system can't delete desktops from here".into());
+            } else if self.snap.desktops.len() <= 1 {
+                self.message = Some("Can't delete the only desktop".into());
+            } else {
+                self.mode = Mode::ConfirmDelete;
+            }
+        }
     }
 
     fn key_chips(keys: &str, color: u32) -> AnyElement {
@@ -289,10 +350,25 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn row_view(&self, i: usize, row: &Row) -> AnyElement {
+    fn row_view(&self, i: usize, row: &Row, cx: &mut Context<Self>) -> AnyElement {
         let sel = i == self.selected;
         let recording = sel && matches!(self.mode, Mode::Recording);
         let base = div()
+            .id(("row", i))
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    if matches!(this.mode, Mode::Browse) {
+                        this.selected = i;
+                        this.message = None;
+                        if ev.click_count >= 2 {
+                            this.act_primary(cx);
+                        }
+                        cx.notify();
+                    }
+                }),
+            )
             .h(px(46.))
             .flex_none()
             .px(px(12.))
@@ -415,8 +491,42 @@ impl SettingsView {
         }
     }
 
-    fn footer(&self) -> AnyElement {
-        let bar = div().h(px(44.)).flex_none().px(px(14.)).flex().items_center().gap(px(12.)).border_t_1().border_color(c(Theme::BORDER));
+    fn button(
+        id: &'static str,
+        key: &str,
+        label: &str,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        div()
+            .id(id)
+            .cursor_pointer()
+            .h(px(28.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(Theme::RADIUS_ROW))
+            .hover(|s| s.bg(c(Theme::SURFACE_SELECTED)))
+            .text_size(px(Theme::FONT_CAPTION))
+            .text_color(c(Theme::TEXT_MUTED))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    if matches!(this.mode, Mode::Browse) {
+                        this.message = None;
+                        f(this, cx);
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(kbd(key))
+            .child(label.to_string())
+            .into_any_element()
+    }
+
+    fn footer(&self, cx: &mut Context<Self>) -> AnyElement {
+        let bar = div().h(px(44.)).flex_none().px(px(8.)).flex().items_center().gap(px(4.)).border_t_1().border_color(c(Theme::BORDER));
         if let Some(m) = &self.message {
             return bar.text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child(m.clone()).into_any_element();
         }
@@ -429,15 +539,26 @@ impl SettingsView {
                 .child(hint("esc", "Cancel")),
             Mode::Browse => match self.selected_row() {
                 Row::Desktop(_) => bar
-                    .child(hint("↵", "Set key"))
-                    .child(hint("⌫", "Clear key"))
-                    .child(hint("R", "Rename"))
-                    .child(hint("N", "New"))
-                    .child(hint("Del", "Delete"))
+                    .child(Self::button("b-set", "↵", "Set key", cx, |t, cx| t.act_primary(cx)))
+                    .child(Self::button("b-clear", "⌫", "Clear key", cx, |t, cx| t.act_clear(cx)))
+                    .child(Self::button("b-rename", "R", "Rename", cx, |t, _| t.act_rename()))
+                    .child(Self::button("b-new", "N", "New desktop", cx, |t, _| t.act_new()))
+                    .child(Self::button("b-del", "Del", "Delete", cx, |t, _| t.act_delete()))
+                    .child(div().flex_1())
                     .child(hint("esc", "Close")),
-                Row::Orphan(_) => bar.child(hint("⌫", "Remove")).child(hint("esc", "Close")),
-                Row::Autostart => bar.child(hint("↵", "Toggle")).child(hint("↑↓", "Navigate")).child(hint("esc", "Close")),
-                _ => bar.child(hint("↵", "Change")).child(hint("↑↓", "Navigate")).child(hint("esc", "Close")),
+                Row::Orphan(_) => bar
+                    .child(Self::button("b-clear", "⌫", "Remove", cx, |t, cx| t.act_clear(cx)))
+                    .child(Self::button("b-new", "N", "New desktop", cx, |t, _| t.act_new()))
+                    .child(div().flex_1())
+                    .child(hint("esc", "Close")),
+                Row::Autostart => bar
+                    .child(Self::button("b-set", "↵", "Turn on / off", cx, |t, cx| t.act_primary(cx)))
+                    .child(div().flex_1())
+                    .child(hint("esc", "Close")),
+                _ => bar
+                    .child(Self::button("b-set", "↵", "Change shortcut", cx, |t, cx| t.act_primary(cx)))
+                    .child(div().flex_1())
+                    .child(hint("esc", "Close")),
             },
         }
         .into_any_element()
@@ -468,22 +589,66 @@ impl gpui::Render for SettingsView {
         let rows = self.rows();
         let mut children: Vec<AnyElement> = vec![];
         let mut selected_child = 0;
+        children.push(
+            div()
+                .flex_none()
+                .px(px(12.))
+                .pt(px(6.))
+                .pb(px(10.))
+                .text_size(px(Theme::FONT_CAPTION))
+                .text_color(c(Theme::TEXT_MUTED))
+                .child(self.tab.help())
+                .into_any_element(),
+        );
         for (i, row) in rows.iter().enumerate() {
-            let heading = match row {
-                Row::Desktop(0) => Some("Desktops · give each one its own key"),
-                Row::Palette => Some("Shortcuts"),
-                Row::Autostart => Some("General"),
-                _ => None,
-            };
-            if let Some(h) = heading {
-                children.push(section(h));
+            if matches!(row, Row::Orphan(_)) && !matches!(rows.get(i.wrapping_sub(1)), Some(Row::Orphan(_))) {
+                children.push(section("Leftover keys · their desktop is gone"));
             }
             if i == self.selected {
                 selected_child = children.len();
             }
-            children.push(self.row_view(i, row));
+            children.push(self.row_view(i, row, cx));
+        }
+        if self.tab == Tab::General {
+            children.push(
+                div()
+                    .flex_none()
+                    .px(px(12.))
+                    .pt(px(14.))
+                    .text_size(px(Theme::FONT_CAPTION))
+                    .text_color(c(Theme::TEXT_SUBTLE))
+                    .child("Closing this window leaves Chhondo running in the tray, so your shortcuts keep working. Turn on “Start on login” and they work after every restart too. Quit from the tray icon.")
+                    .into_any_element(),
+            );
         }
         self.scroll.scroll_to_item(selected_child);
+        let tabs = div().flex().gap(px(4.)).children(Tab::ALL.iter().enumerate().map(|(n, t)| {
+            let t = *t;
+            let active = t == self.tab;
+            div()
+                .id(("tab", n))
+                .cursor_pointer()
+                .h(px(30.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .rounded(px(Theme::RADIUS_ROW))
+                .text_size(px(Theme::FONT_BODY))
+                .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                .text_color(c(if active { Theme::TEXT } else { Theme::TEXT_MUTED }))
+                .bg(c(if active { Theme::SURFACE_SELECTED } else { Theme::BG }))
+                .hover(|s| s.bg(c(Theme::SURFACE_SELECTED)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        if matches!(this.mode, Mode::Browse) {
+                            this.set_tab(t);
+                            cx.notify();
+                        }
+                    }),
+                )
+                .child(t.title())
+        }));
         div()
             .id("settings")
             .track_focus(&self.focus)
@@ -501,15 +666,19 @@ impl gpui::Render for SettingsView {
                 div()
                     .h(px(54.))
                     .flex_none()
-                    .px(px(18.))
+                    .px(px(12.))
                     .flex()
                     .items_center()
+                    .justify_between()
                     .border_b_1()
                     .border_color(c(Theme::BORDER))
-                    .text_size(px(Theme::FONT_BODY))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(c(Theme::TEXT))
-                    .child("Settings"),
+                    .child(tabs)
+                    .child(
+                        div()
+                            .text_size(px(Theme::FONT_LABEL))
+                            .text_color(c(Theme::TEXT_SUBTLE))
+                            .child("Tab or ←→ switches page"),
+                    ),
             )
             .child(
                 div()
@@ -523,7 +692,7 @@ impl gpui::Render for SettingsView {
                     .flex_col()
                     .children(children),
             )
-            .child(self.footer())
+            .child(self.footer(cx))
     }
 }
 
@@ -700,8 +869,31 @@ mod tests {
         let host = FakeHost::new("auto", 2);
         let h = host.clone();
         let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
-        cx.simulate_keystrokes("up enter"); // wraps to the last row
+        cx.simulate_keystrokes("3 enter"); // General tab
         assert!(host.last().autostart);
+    }
+
+    #[gpui::test]
+    fn tabs_switch_with_tab_and_arrows_and_show_their_own_rows(cx: &mut TestAppContext) {
+        let host = FakeHost::new("tabs", 2);
+        let h = host.clone();
+        let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        v.read_with(cx, |v, _| assert_eq!((v.tab, v.rows().len()), (Tab::Desktops, 2)));
+        cx.simulate_keystrokes("tab");
+        v.read_with(cx, |v, _| assert_eq!((v.tab, v.rows().len()), (Tab::Shortcuts, 4)));
+        cx.simulate_keystrokes("right left left");
+        v.read_with(cx, |v, _| assert_eq!(v.tab, Tab::Desktops));
+        cx.simulate_keystrokes("left");
+        v.read_with(cx, |v, _| assert_eq!(v.tab, Tab::General, "wraps around"));
+    }
+
+    #[gpui::test]
+    fn a_global_shortcut_is_changed_from_the_shortcuts_tab(cx: &mut TestAppContext) {
+        let host = FakeHost::new("shortcuts", 2);
+        let h = host.clone();
+        let (_v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
+        cx.simulate_keystrokes("2 enter ctrl-alt-p");
+        assert_eq!(host.last().palette_hotkey, "Ctrl+Alt+P");
     }
 
     #[gpui::test]
