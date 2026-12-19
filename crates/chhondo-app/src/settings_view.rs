@@ -168,6 +168,8 @@ pub struct SettingsView {
     snap: Snapshot,
     tab: Tab,
     listeners: Vec<Listener>,
+    /// `build_ports(listeners)`, rebuilt only when the listeners change, not on every key press or render.
+    port_rows: Vec<PortRow>,
     state_filter: Option<PortState>,
     filter: String,
     selected: usize,
@@ -214,23 +216,21 @@ impl SettingsView {
                 cx.notify();
             })
             .detach();
-            cx.spawn(async move |this, cx| loop {
+            // Poll the OS only while this window is in front on the Ports tab, and redraw only if the list changed.
+            cx.spawn_in(window, async move |this, cx| loop {
                 cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
-                if this
-                    .update(cx, |t, cx| {
-                        if t.tab == Tab::Ports && matches!(t.mode, Mode::Browse) {
-                            t.refresh_ports();
-                            cx.notify();
-                        }
-                    })
-                    .is_err()
-                {
+                let alive = this.update_in(cx, |t, window, cx| {
+                    if t.tab == Tab::Ports && matches!(t.mode, Mode::Browse) && window.is_window_active() && t.refresh_ports() {
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
                     break;
                 }
             })
             .detach();
         }
-        Self { host, service, settings, snap, tab: Tab::Desktops, listeners: vec![], state_filter: None, filter: String::new(), selected: 0, mode: Mode::Browse, message: None, focus, scroll: ScrollHandle::new() }
+        Self { host, service, settings, snap, tab: Tab::Desktops, listeners: vec![], port_rows: vec![], state_filter: None, filter: String::new(), selected: 0, mode: Mode::Browse, message: None, focus, scroll: ScrollHandle::new() }
     }
 
     fn set_tab(&mut self, tab: Tab) {
@@ -244,14 +244,24 @@ impl SettingsView {
         }
     }
 
-    fn refresh_ports(&mut self) {
+    /// Re-reads the open ports. Returns true when something changed, so callers can skip a redraw.
+    fn refresh_ports(&mut self) -> bool {
         let keep = match self.selected_row() {
             Row::Port(i) => self.visible_ports().get(i).map(|p| p.port),
             _ => None,
         };
+        let mut changed = false;
         match self.host.listeners() {
-            Ok(v) => self.listeners = v,
-            Err(m) => self.message = Some(m),
+            Ok(v) if v != self.listeners => {
+                self.port_rows = build_ports(&v);
+                self.listeners = v;
+                changed = true;
+            }
+            Ok(_) => {}
+            Err(m) => {
+                self.message = Some(m);
+                changed = true;
+            }
         }
         if let Some(k) = keep {
             if let Some(i) = self.visible_ports().iter().position(|p| p.port == k) {
@@ -260,13 +270,15 @@ impl SettingsView {
         }
         let n = self.rows().len();
         self.selected = self.selected.min(n.saturating_sub(1));
+        changed
+    }
+
+    fn port_matches(&self, p: &PortRow) -> bool {
+        p.matches(&self.filter) && self.state_filter.is_none_or(|f| f == p.state)
     }
 
     fn visible_ports(&self) -> Vec<PortRow> {
-        build_ports(&self.listeners)
-            .into_iter()
-            .filter(|p| p.matches(&self.filter) && self.state_filter.is_none_or(|f| f == p.state))
-            .collect()
+        self.port_rows.iter().filter(|p| self.port_matches(p)).cloned().collect()
     }
 
     fn toggle_state_filter(&mut self, f: PortState) {
@@ -293,7 +305,7 @@ impl SettingsView {
             }
             Tab::Shortcuts => vec![Row::Palette, Row::Overview, Row::Next, Row::Prev],
             Tab::General => vec![Row::Autostart, Row::Theme],
-            Tab::Ports => (0..self.visible_ports().len()).map(Row::Port).collect(),
+            Tab::Ports => (0..self.port_rows.iter().filter(|p| self.port_matches(p)).count()).map(Row::Port).collect(),
         }
     }
 
@@ -921,7 +933,7 @@ impl SettingsView {
     }
 
     fn state_chips(&self, cx: &mut Context<Self>) -> AnyElement {
-        let n = counts(&build_ports(&self.listeners));
+        let n = counts(&self.port_rows);
         let chip = |id: &'static str, state: PortState, count: usize, cx: &mut Context<Self>| {
             let on = self.state_filter == Some(state);
             div()
@@ -1036,7 +1048,9 @@ impl SettingsView {
                 .child(hint("↵", "Delete"))
                 .child(hint("esc", "Cancel")),
             Mode::Browse if self.tab == Tab::Ports => bar
-                .child(Self::button("b-refresh", "refresh-cw", "Refresh", cx, |t, _| t.refresh_ports()))
+                .child(Self::button("b-refresh", "refresh-cw", "Refresh", cx, |t, _| {
+                    t.refresh_ports();
+                }))
                 .child(div().flex_1())
                 .child(hint("/", "Search"))
                 .child(hint("del", "Close"))
