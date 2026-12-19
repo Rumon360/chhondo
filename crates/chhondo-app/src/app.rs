@@ -129,6 +129,9 @@ fn handle(ev: AppEvent, cx: &mut App) {
 }
 
 pub fn start(cx: &mut App) {
+    if let Err(e) = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(crate::assets::FONT)]) {
+        eprintln!("chhondo: font: {e}");
+    }
     let dir = config_dir();
     let backend: Arc<dyn chhondo_core::DesktopBackend> = match chhondo_platform::default_backend() {
         Ok(b) => Arc::from(b),
@@ -192,9 +195,9 @@ pub fn start(cx: &mut App) {
 
     // Tray / menu bar.
     match Tray::new(&[
-        ("palette", "Open palette"),
-        ("settings", "Settings…"),
-        ("quit", "Quit Chhondo"),
+        ("palette", "Search desktops"),
+        ("settings", "Settings"),
+        ("quit", "Quit"),
     ]) {
         Ok(tray) => {
             let t = tx.clone();

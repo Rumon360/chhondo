@@ -34,8 +34,8 @@ impl Theme {
     // Motion (ms). Frequent, keyboard-driven UI: short and ease-out only.
     pub const ENTER_MS: u64 = 140;
 
-    /// UI font per platform; GPUI falls back to a system font if the name is missing.
-    pub const FONT: &'static str = if cfg!(target_os = "macos") { ".AppleSystemUIFont" } else { "Segoe UI Variable Text" };
+    /// Inter, bundled in the executable so it looks the same on every system.
+    pub const FONT: &'static str = "Inter";
 }
 
 pub fn c(hex: u32) -> Rgba {

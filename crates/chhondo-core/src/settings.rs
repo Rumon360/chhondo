@@ -55,7 +55,7 @@ pub enum BindingAction {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
-    /// Shown to the user, e.g. "Open palette" or "Go to Mail".
+    /// Shown to the user, e.g. "Search desktops" or "Go to Mail".
     pub what: String,
     pub keys: String,
     pub action: BindingAction,
@@ -92,8 +92,8 @@ impl Settings {
     pub fn all_bindings(&self, desktops: &[Desktop]) -> Vec<Binding> {
         let fixed = |what: &str, keys: &str, action| Binding { what: what.into(), keys: keys.into(), action, is_default: false };
         let mut v = vec![
-            fixed("Open palette", &self.palette_hotkey, BindingAction::Palette),
-            fixed("Open Chhondo", &self.overview_hotkey, BindingAction::Overview),
+            fixed("Search desktops", &self.palette_hotkey, BindingAction::Palette),
+            fixed("Open settings", &self.overview_hotkey, BindingAction::Overview),
             fixed("Next desktop", &self.next_hotkey, BindingAction::Next),
             fixed("Previous desktop", &self.prev_hotkey, BindingAction::Prev),
         ];
@@ -240,7 +240,7 @@ mod tests {
     fn custom_key_colliding_with_a_fixed_shortcut_is_rejected_by_name() {
         let mut s = Settings::default();
         s.desktop_keys.insert("d1".into(), "Alt+Space".into());
-        assert_eq!(s.validate(&desks(2)), Err("Open palette and Go to Desktop 2 use the same shortcut".to_string()));
+        assert_eq!(s.validate(&desks(2)), Err("Search desktops and Go to Desktop 2 use the same shortcut".to_string()));
     }
 
     #[test]

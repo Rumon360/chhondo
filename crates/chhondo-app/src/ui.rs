@@ -1,6 +1,6 @@
 //! Small shared building blocks.
 use crate::theme::{c, Theme};
-use gpui::{div, prelude::*, px, AnyElement, FontWeight, IntoElement};
+use gpui::{div, prelude::*, px, svg, AnyElement, FontWeight, IntoElement};
 
 /// A keyboard hint chip such as `↵`.
 pub fn kbd(label: &str) -> AnyElement {
@@ -31,4 +31,9 @@ pub fn hint(key: &str, label: &str) -> AnyElement {
         .child(kbd(key))
         .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child(label.to_string()))
         .into_any_element()
+}
+
+/// A line icon from `assets/icons`, tinted with `color`.
+pub fn icon(name: &str, size: f32, color: u32) -> AnyElement {
+    svg().path(format!("icons/{name}.svg")).size(px(size)).flex_none().text_color(c(color)).into_any_element()
 }

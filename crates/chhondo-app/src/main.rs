@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod app;
+mod assets;
 mod input;
 mod palette;
 mod settings_view;
@@ -14,5 +15,5 @@ fn main() {
         chhondo_platform::single_instance::signal_existing();
         return;
     }
-    application().with_quit_mode(gpui::QuitMode::Explicit).run(app::start);
+    application().with_assets(assets::Assets).with_quit_mode(gpui::QuitMode::Explicit).run(app::start);
 }

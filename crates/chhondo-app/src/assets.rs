@@ -1,0 +1,30 @@
+//! Icons and the UI font, compiled into the executable so nothing is loaded from disk.
+use gpui::{AssetSource, SharedString};
+use std::borrow::Cow;
+
+pub const FONT: &[u8] = include_bytes!("../../../assets/fonts/Inter.ttf");
+
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        let svg = match path {
+            "icons/plus.svg" => include_str!("../../../assets/icons/plus.svg"),
+            "icons/trash-2.svg" => include_str!("../../../assets/icons/trash-2.svg"),
+            "icons/pencil.svg" => include_str!("../../../assets/icons/pencil.svg"),
+            "icons/arrow-up.svg" => include_str!("../../../assets/icons/arrow-up.svg"),
+            "icons/arrow-down.svg" => include_str!("../../../assets/icons/arrow-down.svg"),
+            "icons/corner-down-left.svg" => include_str!("../../../assets/icons/corner-down-left.svg"),
+            "icons/delete.svg" => include_str!("../../../assets/icons/delete.svg"),
+            "icons/monitor.svg" => include_str!("../../../assets/icons/monitor.svg"),
+            "icons/keyboard.svg" => include_str!("../../../assets/icons/keyboard.svg"),
+            "icons/sliders.svg" => include_str!("../../../assets/icons/sliders.svg"),
+            _ => return Ok(None),
+        };
+        Ok(Some(Cow::Borrowed(svg.as_bytes())))
+    }
+
+    fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(vec![])
+    }
+}

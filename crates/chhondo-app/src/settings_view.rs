@@ -2,7 +2,7 @@
 use crate::{
     input::LineInput,
     theme::{c, Theme},
-    ui::{hint, kbd},
+    ui::{hint, icon, kbd},
 };
 use chhondo_core::{display_name, from_key_event, Command, Desktop, Service, Settings, Snapshot};
 use gpui::{
@@ -77,9 +77,9 @@ impl Tab {
     }
     fn help(self) -> &'static str {
         match self {
-            Tab::Desktops => "Create, rename, delete and rearrange your desktops here. To give one its own key: select it, press Enter, then press the keys you want. From then on that combination jumps straight to it, from anywhere.",
-            Tab::Shortcuts => "Keys that work everywhere, even while Chhondo sits in the tray. Select one, press Enter, then press the new keys.",
-            Tab::General => "Everything saves the moment you change it.",
+            Tab::Desktops => "Select a desktop and press Enter to give it a shortcut. Backspace removes it.",
+            Tab::Shortcuts => "These work anywhere, even when this window is closed.",
+            Tab::General => "Changes save automatically.",
         }
     }
     fn next(self, by: isize) -> Tab {
@@ -103,7 +103,7 @@ pub struct SettingsView {
 
 /// A normal, movable window with a title bar: this is the app's main screen, not a popup.
 pub fn window_options(cx: &App) -> gpui::WindowOptions {
-    let bounds = gpui::Bounds::centered(None, gpui::size(px(660.), px(640.)), cx);
+    let bounds = gpui::Bounds::centered(None, gpui::size(px(620.), px(440.)), cx);
     gpui::WindowOptions {
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some("Chhondo Settings".into()), ..Default::default() }),
@@ -212,7 +212,7 @@ impl SettingsView {
                     self.finish_recording(cx);
                     self.apply(cx, next);
                 } else {
-                    self.message = Some("Hold Ctrl, Alt or Shift while pressing a key".into());
+                    self.message = Some("Include Ctrl, Alt or Shift in the shortcut".into());
                 }
             }
             Mode::Rename(input) => match key {
@@ -339,7 +339,7 @@ impl SettingsView {
                 Err(e) => self.message = Some(e.to_string()),
             }
         } else {
-            self.message = Some("This system can't create desktops from here".into());
+            self.message = Some("Can't create desktops on this system".into());
         }
     }
 
@@ -352,7 +352,7 @@ impl SettingsView {
             return;
         }
         if !self.service.backend().can_reorder() {
-            self.message = Some("This system can't rearrange desktops from here".into());
+            self.message = Some("Can't rearrange desktops on this system".into());
             return;
         }
         match self.service.backend().move_desktop(&id, to as usize) {
@@ -367,9 +367,9 @@ impl SettingsView {
     fn act_delete(&mut self) {
         if let Row::Desktop(_) = self.selected_row() {
             if !self.service.capabilities().can_remove {
-                self.message = Some("This system can't delete desktops from here".into());
+                self.message = Some("Can't delete desktops on this system".into());
             } else if self.snap.desktops.len() <= 1 {
-                self.message = Some("Can't delete the only desktop".into());
+                self.message = Some("Can't delete your only desktop".into());
             } else {
                 self.mode = Mode::ConfirmDelete;
             }
@@ -415,7 +415,7 @@ impl SettingsView {
             .bg(c(if sel { Theme::SURFACE_SELECTED } else { Theme::BG }));
         let label = |t: String| div().flex_1().min_w_0().truncate().text_size(px(Theme::FONT_BODY)).text_color(c(Theme::TEXT)).child(t);
         let pressing = || {
-            div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::ACCENT)).child("Press the new shortcut…").into_any_element()
+            div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::ACCENT)).child("Press a shortcut").into_any_element()
         };
         match row {
             Row::Desktop(di) => {
@@ -444,7 +444,7 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child("default"))
+                            .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child("Default"))
                             .child(Self::key_chips(&k, Theme::TEXT_MUTED))
                             .into_any_element()
                     } else {
@@ -479,21 +479,37 @@ impl SettingsView {
                                 .flex_none()
                                 .text_size(px(Theme::FONT_LABEL))
                                 .text_color(c(Theme::TEXT_SUBTLE))
-                                .child(if d.is_current { "you are here" } else { "" }),
+                                .child(if d.is_current { "Current" } else { "" }),
                         ),
                 )
-                .child(key)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .children(if sel && matches!(self.mode, Mode::Browse) {
+                            vec![
+                                Self::icon_button("act-rename", i, "pencil", cx, |t| t.act_rename()),
+                                Self::icon_button("act-up", i, "arrow-up", cx, |t| t.act_move(-1)),
+                                Self::icon_button("act-down", i, "arrow-down", cx, |t| t.act_move(1)),
+                                Self::icon_button("act-delete", i, "trash-2", cx, |t| t.act_delete()),
+                            ]
+                        } else {
+                            vec![]
+                        })
+                        .child(key),
+                )
                 .into_any_element()
             }
             Row::Orphan(id) => {
                 let keys = self.settings.desktop_keys.get(id).cloned().unwrap_or_default();
-                base.child(label("A deleted desktop".to_string()))
+                base.child(label("Deleted desktop".to_string()))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child("not active"))
+                            .child(div().text_size(px(Theme::FONT_LABEL)).text_color(c(Theme::TEXT_SUBTLE)).child("Unused"))
                             .child(Self::key_chips(&keys, Theme::TEXT_MUTED)),
                     )
                     .into_any_element()
@@ -509,8 +525,8 @@ impl SettingsView {
                 .into_any_element(),
             other => {
                 let (name, keys) = match other {
-                    Row::Palette => ("Open palette", &self.settings.palette_hotkey),
-                    Row::Overview => ("Open Chhondo", &self.settings.overview_hotkey),
+                    Row::Palette => ("Search desktops", &self.settings.palette_hotkey),
+                    Row::Overview => ("Open settings", &self.settings.overview_hotkey),
                     Row::Next => ("Next desktop", &self.settings.next_hotkey),
                     _ => ("Previous desktop", &self.settings.prev_hotkey),
                 };
@@ -550,8 +566,41 @@ impl SettingsView {
                     }
                 }),
             )
-            .child(kbd(key))
+            .child(icon(key, 14., Theme::TEXT_MUTED))
             .child(label.to_string())
+            .into_any_element()
+    }
+
+    fn icon_button(
+        id: &'static str,
+        i: usize,
+        name: &str,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut Self) + 'static,
+    ) -> AnyElement {
+        div()
+            .id((id, i))
+            .cursor_pointer()
+            .size(px(28.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(Theme::RADIUS_ROW))
+            .hover(|s| s.bg(c(Theme::CHIP)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    if matches!(this.mode, Mode::Browse) {
+                        this.selected = i;
+                        this.message = None;
+                        f(this);
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                }),
+            )
+            .child(icon(name, 15., Theme::TEXT_MUTED))
             .into_any_element()
     }
 
@@ -564,32 +613,36 @@ impl SettingsView {
             Mode::Recording => bar.child(hint("esc", "Cancel")),
             Mode::Rename(_) => bar.child(hint("↵", "Save name")).child(hint("esc", "Cancel")),
             Mode::ConfirmDelete => bar
-                .child(div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child("Delete this desktop? Anything open on it moves to a neighbour."))
+                .child(div().text_size(px(Theme::FONT_CAPTION)).text_color(c(Theme::DANGER)).child(match self.selected_row() {
+                    Row::Desktop(i) => match self.desktop(i) {
+                        Some(d) => format!("Delete “{}”? Its apps move to a neighbouring desktop.", display_name(d)),
+                        None => "Delete this desktop?".to_string(),
+                    },
+                    _ => String::new(),
+                }))
+                .child(div().flex_1())
                 .child(hint("↵", "Delete"))
                 .child(hint("esc", "Cancel")),
             Mode::Browse => match self.selected_row() {
                 Row::Desktop(_) => bar
-                    .child(Self::button("b-set", "↵", "Set key", cx, |t, cx| t.act_primary(cx)))
-                    .child(Self::button("b-clear", "⌫", "Clear", cx, |t, cx| t.act_clear(cx)))
-                    .child(Self::button("b-up", "⇧↑", "Up", cx, |t, _| t.act_move(-1)))
-                    .child(Self::button("b-down", "⇧↓", "Down", cx, |t, _| t.act_move(1)))
-                    .child(Self::button("b-rename", "R", "Rename", cx, |t, _| t.act_rename()))
-                    .child(Self::button("b-new", "N", "New", cx, |t, _| t.act_new()))
-                    .child(Self::button("b-del", "Del", "Delete", cx, |t, _| t.act_delete()))
+                    .child(Self::button("b-new", "plus", "New desktop", cx, |t, _| t.act_new()))
                     .child(div().flex_1())
+                    .child(hint("↵", "Set shortcut"))
+                    .child(div().w(px(8.)))
                     .child(hint("esc", "Close")),
                 Row::Orphan(_) => bar
-                    .child(Self::button("b-clear", "⌫", "Remove", cx, |t, cx| t.act_clear(cx)))
-                    .child(Self::button("b-new", "N", "New desktop", cx, |t, _| t.act_new()))
+                    .child(Self::button("b-clear", "delete", "Remove", cx, |t, cx| t.act_clear(cx)))
                     .child(div().flex_1())
                     .child(hint("esc", "Close")),
                 Row::Autostart => bar
-                    .child(Self::button("b-set", "↵", "Turn on / off", cx, |t, cx| t.act_primary(cx)))
                     .child(div().flex_1())
+                    .child(hint("↵", "Toggle"))
+                    .child(div().w(px(8.)))
                     .child(hint("esc", "Close")),
                 _ => bar
-                    .child(Self::button("b-set", "↵", "Change shortcut", cx, |t, cx| t.act_primary(cx)))
                     .child(div().flex_1())
+                    .child(hint("↵", "Change"))
+                    .child(div().w(px(8.)))
                     .child(hint("esc", "Close")),
             },
         }
@@ -634,7 +687,7 @@ impl gpui::Render for SettingsView {
         );
         for (i, row) in rows.iter().enumerate() {
             if matches!(row, Row::Orphan(_)) && !matches!(rows.get(i.wrapping_sub(1)), Some(Row::Orphan(_))) {
-                children.push(section("Leftover keys · their desktop is gone"));
+                children.push(section("Unused shortcuts"));
             }
             if i == self.selected {
                 selected_child = children.len();
@@ -649,7 +702,7 @@ impl gpui::Render for SettingsView {
                     .pt(px(14.))
                     .text_size(px(Theme::FONT_CAPTION))
                     .text_color(c(Theme::TEXT_SUBTLE))
-                    .child("Closing this window leaves Chhondo running in the tray, so your shortcuts keep working. Turn on “Start on login” and they work after every restart too. Quit from the tray icon.")
+                    .child("Chhondo keeps running in the tray after you close this window. Quit it from the tray icon.")
                     .into_any_element(),
             );
         }
@@ -679,6 +732,16 @@ impl gpui::Render for SettingsView {
                         }
                     }),
                 )
+                .gap(px(8.))
+                .child(icon(
+                    match t {
+                        Tab::Desktops => "monitor",
+                        Tab::Shortcuts => "keyboard",
+                        Tab::General => "sliders",
+                    },
+                    15.,
+                    if active { Theme::TEXT } else { Theme::TEXT_MUTED },
+                ))
                 .child(t.title())
         }));
         div()
@@ -695,7 +758,7 @@ impl gpui::Render for SettingsView {
             .font_family(Theme::FONT)
             .child(
                 div()
-                    .h(px(54.))
+                    .h(px(48.))
                     .flex_none()
                     .px(px(12.))
                     .flex()
@@ -704,12 +767,7 @@ impl gpui::Render for SettingsView {
                     .border_b_1()
                     .border_color(c(Theme::BORDER))
                     .child(tabs)
-                    .child(
-                        div()
-                            .text_size(px(Theme::FONT_LABEL))
-                            .text_color(c(Theme::TEXT_SUBTLE))
-                            .child("Tab or ←→ switches page"),
-                    ),
+
             )
             .child(
                 div()
@@ -818,7 +876,7 @@ mod tests {
     #[gpui::test]
     fn conflict_shows_the_reason_and_keeps_the_old_key(cx: &mut TestAppContext) {
         let host = FakeHost::new("conflict", 2);
-        *host.fail_with.borrow_mut() = Some("Open palette and Go to Desktop 1 use the same shortcut".into());
+        *host.fail_with.borrow_mut() = Some("Search desktops and Go to Desktop 1 use the same shortcut".into());
         let h = host.clone();
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
         cx.simulate_keystrokes("enter alt-space");
@@ -895,7 +953,7 @@ mod tests {
         let (v, cx) = cx.add_window_view(move |w, cx| SettingsView::new(h, w, cx));
         cx.simulate_keystrokes("delete");
         assert_eq!(host.fake.list_desktops().unwrap().len(), 1);
-        v.read_with(cx, |v, _| assert_eq!(v.message.as_deref(), Some("Can't delete the only desktop")));
+        v.read_with(cx, |v, _| assert_eq!(v.message.as_deref(), Some("Can't delete your only desktop")));
     }
 
     #[gpui::test]
