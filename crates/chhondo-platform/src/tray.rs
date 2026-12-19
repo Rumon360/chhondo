@@ -9,25 +9,10 @@ pub struct Tray {
     items: Vec<(tray_icon::menu::MenuId, String)>,
 }
 
-/// 32×32 rounded square in the accent color with a white dot: the app's placeholder mark.
+/// The Chhondo logo, 32×32 RGBA, generated from `assets/logo/chhondo.png`.
 fn icon() -> Icon {
-    let n = 32u32;
-    let mut px = Vec::with_capacity((n * n * 4) as usize);
-    for y in 0..n {
-        for x in 0..n {
-            let (dx, dy) = (x as f32 - 15.5, y as f32 - 15.5);
-            let corner = (dx.abs() - 10.0).max(0.0).hypot((dy.abs() - 10.0).max(0.0));
-            let inside = corner <= 5.0 && dx.abs() <= 15.5 && dy.abs() <= 15.5;
-            let dot = dx.hypot(dy) < 5.0;
-            let c = match (inside, dot) {
-                (false, _) => [0, 0, 0, 0],
-                (true, true) => [255, 255, 255, 255],
-                (true, false) => [0x6e, 0x5b, 0xff, 255],
-            };
-            px.extend_from_slice(&c);
-        }
-    }
-    Icon::from_rgba(px, n, n).expect("valid icon buffer")
+    const RGBA: &[u8] = include_bytes!("../../../assets/logo/tray-32.rgba");
+    Icon::from_rgba(RGBA.to_vec(), 32, 32).expect("valid icon buffer")
 }
 
 impl Tray {
