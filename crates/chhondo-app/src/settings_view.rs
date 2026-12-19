@@ -6,7 +6,7 @@ use crate::{
 };
 use chhondo_core::{display_name, from_key_event, Command, Desktop, Service, Settings, Snapshot};
 use gpui::{
-    div, prelude::*, px, AnyElement, App, Context, FocusHandle, Focusable, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent,
+    div, prelude::*, px, Animation, AnimationExt, AnyElement, App, Context, FocusHandle, Focusable, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent,
     ScrollHandle, Window,
 };
 use std::{rc::Rc, sync::Arc};
@@ -100,19 +100,29 @@ struct DragGhost(String);
 
 impl gpui::Render for DragGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // Fades in over 140 ms (ease-out). No other motion: the card simply follows the pointer.
         div()
-            .px(px(12.))
-            .h(px(34.))
+            .pl(px(8.))
+            .pr(px(14.))
+            .h(px(36.))
             .flex()
             .items_center()
+            .gap(px(6.))
             .rounded(px(Theme::RADIUS_ROW))
             .bg(c(Theme::SURFACE_SELECTED))
             .border_1()
-            .border_color(c(Theme::BORDER))
+            .border_color(c(Theme::ACCENT))
+            .shadow_lg()
             .font_family(Theme::FONT)
             .text_size(px(Theme::FONT_BODY))
             .text_color(c(Theme::TEXT))
+            .child(icon("grip-vertical", 15., Theme::TEXT_MUTED))
             .child(self.0.clone())
+            .with_animation(
+                "drag-ghost-enter",
+                Animation::new(std::time::Duration::from_millis(Theme::ENTER_MS)).with_easing(gpui::ease_out_quint()),
+                |el, t| el.opacity(t),
+            )
     }
 }
 
@@ -458,11 +468,13 @@ impl SettingsView {
                 let Some(d) = self.desktop(*di) else { return base.into_any_element() };
                 let di_copy = *di;
                 let base = base
+                    .border_t_2()
+                    .border_color(c(Theme::BG))
                     .on_drag(DraggedDesktop { index: di_copy, name: display_name(d) }, |dragged, _, _, cx| {
                         let name = dragged.name.clone();
                         cx.new(|_| DragGhost(name))
                     })
-                    .drag_over::<DraggedDesktop>(|style, _, _, _| style.bg(c(Theme::SURFACE_HOVER)).border_t_2().border_color(c(Theme::ACCENT)))
+                    .drag_over::<DraggedDesktop>(|style, _, _, _| style.bg(c(Theme::SURFACE_HOVER)).border_color(c(Theme::ACCENT)))
                     .on_drop(cx.listener(move |this, dragged: &DraggedDesktop, _, cx| {
                         if matches!(this.mode, Mode::Browse) {
                             this.move_desktop(dragged.index, di_copy);
